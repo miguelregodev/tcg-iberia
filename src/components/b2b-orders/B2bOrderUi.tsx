@@ -85,6 +85,7 @@ export const DOCUMENT_STATUS_BADGE: Record<B2bDocumentStatusValue, string> = {
   GENERATING: 'bg-warning-bg text-warning',
   ISSUED: 'bg-success-bg text-success',
   FAILED: 'bg-danger-bg text-danger',
+  SUPERSEDED: 'bg-dark-surfaceHover text-text-muted',
 };
 
 export function Badge({ className, children, title }: { className: string; children: ReactNode; title?: string }) {
@@ -214,6 +215,7 @@ const EVENT_LABEL: Record<string, string> = {
   ORDER_ACCEPTED: 'Pedido confirmado',
   ORDER_REJECTED: 'Pedido rechazado',
   ORDER_UPDATED: 'Pedido actualizado',
+  ORDER_MODIFIED: 'Pedido modificado',
   ORDER_CANCELLED: 'Pedido cancelado',
   PAYMENT_STATUS_CHANGED: 'Estado de pago modificado',
   FULFILLMENT_STATUS_CHANGED: 'Estado de envío modificado',
@@ -227,6 +229,7 @@ const EVENT_LABEL: Record<string, string> = {
   DOCUMENT_GENERATED: 'Documento generado',
   DOCUMENT_GENERATION_FAILED: 'Error al generar documento',
   DOCUMENT_GENERATION_RETRIED: 'Reintento de generación de documento',
+  DOCUMENT_SUPERSEDED: 'Documento sustituido',
   DOCUMENT_EMAIL_SENT: 'Documento enviado por email',
   DOCUMENT_EMAIL_FAILED: 'Error al enviar documento por email',
   SHIPPING_EMAIL_SENT: 'Email de envío enviado',

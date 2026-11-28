@@ -5,6 +5,7 @@ import {
   canCancel,
   canChangeFulfillment,
   canChangePayment,
+  canModifyOrder,
   getDocumentEligibility,
   paymentStatusAfterCancel,
   type B2bOrderState,
@@ -108,5 +109,53 @@ describe('document eligibility', () => {
     expect(getDocumentEligibility(state(), [invoice()], 'PROFORMA').ok).toBe(false);
     expect(getDocumentEligibility(state({ status: 'CANCELLED' }), [], 'PROFORMA').ok).toBe(false);
     expect(getDocumentEligibility(state({ status: 'PENDING' }), [], 'INVOICE').ok).toBe(false);
+  });
+
+  it('ignores superseded proformas and quotations when issuing new ones', () => {
+    const superseded: DocumentState[] = [
+      { id: 'pro-1', type: 'PROFORMA', status: 'SUPERSEDED', correctsDocumentId: null },
+      { id: 'pres-1', type: 'QUOTATION', status: 'SUPERSEDED', correctsDocumentId: null },
+    ];
+    expect(getDocumentEligibility(state(), superseded, 'PROFORMA').ok).toBe(true);
+    expect(getDocumentEligibility(state(), superseded, 'QUOTATION').ok).toBe(true);
+  });
+});
+
+describe('order modification', () => {
+  const doc = (over: Partial<DocumentState>): DocumentState => ({
+    id: 'd-1',
+    type: 'PROFORMA',
+    status: 'ISSUED',
+    correctsDocumentId: null,
+    ...over,
+  });
+
+  it('allows pending and accepted orders that are not yet shipped and have no invoice', () => {
+    expect(canModifyOrder(state({ status: 'PENDING' }), [doc({})]).ok).toBe(true);
+    expect(canModifyOrder(state({ status: 'ACCEPTED', fulfillmentStatus: 'PROCESSING' }), []).ok).toBe(true);
+  });
+
+  it('rejects closed, shipped or invoiced orders', () => {
+    expect(canModifyOrder(state({ status: 'CANCELLED' }), []).ok).toBe(false);
+    expect(canModifyOrder(state({ fulfillmentStatus: 'SHIPPED' }), []).ok).toBe(false);
+    expect(canModifyOrder(state(), [doc({ type: 'INVOICE' })]).ok).toBe(false);
+  });
+
+  it('rejects paid or refunded orders', () => {
+    expect(canModifyOrder(state({ paymentStatus: 'PAID' }), []).ok).toBe(false);
+    expect(canModifyOrder(state({ paymentStatus: 'REFUNDED' }), []).ok).toBe(false);
+  });
+
+  it('allows modification once the invoice has been rectified or only superseded documents remain', () => {
+    const rectified: DocumentState[] = [
+      doc({ id: 'inv-1', type: 'INVOICE' }),
+      { id: 'rect-1', type: 'CORRECTIVE_INVOICE', status: 'ISSUED', correctsDocumentId: 'inv-1' },
+    ];
+    expect(canModifyOrder(state(), rectified).ok).toBe(true);
+    expect(canModifyOrder(state(), [doc({ status: 'SUPERSEDED' })]).ok).toBe(true);
+  });
+
+  it('blocks while a preliminary document is still being generated', () => {
+    expect(canModifyOrder(state(), [doc({ status: 'GENERATING' })]).ok).toBe(false);
   });
 });

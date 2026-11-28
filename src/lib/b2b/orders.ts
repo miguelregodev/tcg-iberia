@@ -48,12 +48,20 @@ import {
   canCancel,
   canChangeFulfillment,
   canChangePayment,
+  canModifyOrder,
   canReject,
   isRectified,
   paymentStatusAfterCancel,
   type B2bOrderState,
 } from './order-status';
-import { priceB2bOrder, type OrderLineInput, type PricingProduct, type PricingResult } from './pricing';
+import {
+  parseOrderLines,
+  parseShippingCost,
+  priceB2bOrder,
+  type OrderLineInput,
+  type PricingProduct,
+  type PricingResult,
+} from './pricing';
 import { customerToSnapshot, readCustomerSnapshot, readOrderItems } from './snapshots';
 import { sendB2bOrderShippedEmail } from './emails';
 import { getB2bAppUrl } from './app-url';
@@ -251,6 +259,70 @@ async function applyGuardedUpdate(
     for (const e of events) await recordB2bOrderEvent(tx, order.id, e.type, actor, e.metadata);
     return tx.b2bOrder.findUniqueOrThrow({ where: { id: order.id }, include: { customer: true } });
   });
+}
+
+export interface ModifyB2bOrderInput {
+  orderId: string;
+  actor: string;
+  /** Raw admin-supplied lines (productId, quantity, discountPercent). */
+  rawItems: unknown;
+  /** Raw admin-supplied net shipping cost (EUR). */
+  rawShippingCost: unknown;
+}
+
+/**
+ * Admin replaces the product lines and shipping cost of an open order and
+ * re-prices it. Documents already issued are NOT changed here: the caller
+ * must re-issue them (see resendB2bOrderDocuments).
+ */
+export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderWithCustomer> {
+  const order = await loadOrder(input.orderId);
+  const documents = await db.b2bDocument.findMany({
+    where: { orderId: order.id },
+    select: { id: true, type: true, status: true, correctsDocumentId: true },
+  });
+  assertRule(canModifyOrder(order, documents));
+
+  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true });
+  if (parsedLines.errors.length > 0) throw new B2bServiceError(parsedLines.errors[0], 422);
+  const shipping = parseShippingCost(input.rawShippingCost);
+  if ('error' in shipping) throw new B2bServiceError(shipping.error, 422);
+
+  const pricing = await priceB2bLines(parsedLines.lines, shipping.cents, surchargeRateFor(order.customer));
+  if (pricing.rejections.length > 0) {
+    throw new B2bServiceError(
+      `Hay ${pricing.rejections.length} producto(s) no disponibles o sin precio B2B. Revisa el pedido.`,
+      422
+    );
+  }
+
+  return applyGuardedUpdate(
+    order,
+    {
+      items: pricing.items as unknown as Prisma.InputJsonValue,
+      vatRate: pricing.vatRate,
+      subtotal: pricing.subtotal,
+      discountTotal: pricing.discountTotal,
+      shippingCost: pricing.shippingCost,
+      ivaAmount: pricing.ivaAmount,
+      surchargeRate: pricing.surchargeRate,
+      surchargeAmount: pricing.surchargeAmount,
+      total: pricing.total,
+    },
+    input.actor,
+    [
+      {
+        type: 'ORDER_MODIFIED',
+        metadata: {
+          previousTotal: Number(order.total),
+          total: pricing.total,
+          previousLines: readOrderItems(order.items).length,
+          lines: pricing.items.length,
+          shippingCost: pricing.shippingCost,
+        },
+      },
+    ]
+  );
 }
 
 export async function acceptB2bOrder(orderId: string, actor: string): Promise<OrderWithCustomer> {

@@ -9,7 +9,7 @@
  * preliminary documents (proforma / quotation).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   B2bAdminDocumentView,
   B2bAdminOrderDetail,
@@ -24,6 +24,7 @@ import {
   allowedPaymentTargets,
   canCancel,
   canChangeFulfillment,
+  canModifyOrder,
   getDocumentEligibility,
   isRectified,
   type B2bOrderState,
@@ -49,6 +50,7 @@ import {
   inputClass,
 } from './B2bOrderUi';
 import { B2bOrderLinesTable } from './B2bOrderLinesTable';
+import { SearchableSelect, type SearchableOption } from './SearchableSelect';
 
 type Notify = (type: 'success' | 'error', message: string) => void;
 
@@ -57,6 +59,30 @@ interface AdminB2bOrderDetailModalProps {
   notify: Notify;
   onClose: () => void;
   onChanged: () => void;
+}
+
+interface CatalogProduct {
+  id: string;
+  name: string;
+  sku: string;
+  language: string;
+  unitPriceEur: number | null;
+}
+
+interface EditLine {
+  productId: string;
+  name: string;
+  sku: string;
+  quantity: string;
+  discountPercent: string;
+}
+
+interface ResendResult {
+  type: B2bDocumentTypeValue;
+  number: string | null;
+  issued: boolean;
+  emailed: boolean;
+  error?: string | null;
 }
 
 const CARRIERS: ShippingProvider[] = ['CORREOS', 'MRW', 'SEUR', 'CTT_EXPRESS'];
@@ -85,6 +111,7 @@ type Panel =
   | 'return'
   | 'reject'
   | 'accept-invoice'
+  | 'edit'
   | 'invoice'
   | { rectify: string };
 
@@ -149,6 +176,17 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
   const [emailOnGenerate, setEmailOnGenerate] = useState(false);
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const invoiceNumberValid = INVOICE_NUMBER_RE.test(invoiceNumber.trim());
+  const [editLines, setEditLines] = useState<EditLine[]>([]);
+  const [editShipping, setEditShipping] = useState('');
+  const [catalog, setCatalog] = useState<CatalogProduct[] | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const catalogOptions = useMemo<SearchableOption<CatalogProduct>[]>(
+    () =>
+      (catalog ?? [])
+        .filter((p) => p.unitPriceEur !== null)
+        .map((p) => ({ value: p.id, label: p.name, keywords: `${p.sku} ${p.language}`, data: p })),
+    [catalog]
+  );
   const openPanel = (p: Panel) => {
     setInvoiceNumber('');
     setReason('');
@@ -234,8 +272,31 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
   const fulfillmentTargets = allowedFulfillmentTargets(state);
   const canEditTracking = order.fulfillmentStatus === 'SHIPPED' && canChangeFulfillment(state, 'SHIPPED').ok;
   const isBusy = busy !== null;
+  const modifyCheck = canModifyOrder(state, docStates);
+  const canResend = modifyCheck.ok && order.documents.some((d) => d.type === 'PROFORMA' || d.type === 'QUOTATION');
+  const lastModifiedAt = order.events
+    .filter((e) => e.type === 'ORDER_MODIFIED')
+    .reduce<number | null>((max, e) => {
+      const t = new Date(e.createdAt).getTime();
+      return max === null || t > max ? t : max;
+    }, null);
+  const staleDocuments =
+    lastModifiedAt === null
+      ? []
+      : order.documents.filter(
+          (d) =>
+            (d.type === 'PROFORMA' || d.type === 'QUOTATION') &&
+            d.status === 'ISSUED' &&
+            d.issuedAt !== null &&
+            new Date(d.issuedAt).getTime() < lastModifiedAt
+        );
 
   const alerts: string[] = [];
+  if (staleDocuments.length > 0) {
+    alerts.push(
+      `El pedido se modificó después de emitir ${staleDocuments.map((d) => d.number).join(' y ')}. Reenvía la proforma y el presupuesto al cliente.`
+    );
+  }
   if ((order.status === 'CANCELLED' || order.status === 'REJECTED') && order.paymentStatus === 'PAID') {
     alerts.push('El pedido está cancelado pero el pago sigue cobrado: registra el reembolso cuando se realice.');
   }
@@ -257,6 +318,114 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
     d.status === 'FAILED' ||
     (d.status === 'GENERATING' &&
       (!d.lastAttemptAt || Date.now() - new Date(d.lastAttemptAt).getTime() > GENERATION_LOCK_MS));
+
+  const openEdit = () => {
+    setEditLines(
+      order.items.map((i) => ({
+        productId: i.productId,
+        name: i.name,
+        sku: i.sku ?? '',
+        quantity: String(i.quantity),
+        discountPercent: i.discountPercent ? String(i.discountPercent) : '',
+      }))
+    );
+    setEditShipping(String(order.shippingCost));
+    setPanel('edit');
+    if (catalog === null && !catalogLoading) {
+      setCatalogLoading(true);
+      call(`/api/admin/b2b/products`, undefined, 'GET')
+        .then((r) => {
+          if (r.ok) setCatalog(r.data.products ?? []);
+          else notify('error', 'No se pudo cargar el catálogo de productos.');
+        })
+        .finally(() => setCatalogLoading(false));
+    }
+  };
+
+  const updateEditLine = (productId: string, patch: Partial<EditLine>) =>
+    setEditLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
+
+  const addEditProduct = (p: CatalogProduct) =>
+    setEditLines((prev) =>
+      prev.some((l) => l.productId === p.id)
+        ? prev.map((l) =>
+            l.productId === p.id ? { ...l, quantity: String(Math.min(999, (Number(l.quantity) || 0) + 1)) } : l
+          )
+        : [
+            ...prev,
+            { productId: p.id, name: p.name, sku: p.sku, quantity: '1', discountPercent: '' },
+          ]
+    );
+
+  const editQtyValid = (l: EditLine) => /^\d+$/.test(l.quantity) && Number(l.quantity) >= 1 && Number(l.quantity) <= 999;
+  const editDiscountValid = (l: EditLine) =>
+    l.discountPercent === '' || (Number.isFinite(Number(l.discountPercent)) && Number(l.discountPercent) >= 0 && Number(l.discountPercent) <= 100);
+  const editShippingValue = editShipping.trim() === '' ? 0 : Number(editShipping);
+  const editValid =
+    editLines.length > 0 &&
+    editLines.length <= 100 &&
+    editLines.every((l) => editQtyValid(l) && editDiscountValid(l)) &&
+    Number.isFinite(editShippingValue) &&
+    editShippingValue >= 0;
+
+  const saveEdit = () => {
+    if (!editValid) return;
+    if (
+      !window.confirm(
+        'Se guardarán los cambios y se recalculará el pedido. La proforma y el presupuesto actuales quedarán sustituidos hasta que los reenvíes. ¿Continuar?'
+      )
+    ) {
+      return;
+    }
+    void act(
+      'modify',
+      `${base}/modify`,
+      {
+        items: editLines.map((l) => ({
+          productId: l.productId,
+          quantity: Number(l.quantity),
+          discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
+        })),
+        shippingCost: editShippingValue,
+      },
+      'Pedido modificado. Reenvía la proforma y el presupuesto al cliente.'
+    );
+  };
+
+  const resendDocuments = async () => {
+    if (
+      !window.confirm(
+        'Se generarán de nuevo la proforma y el presupuesto con los datos actuales y se enviarán por email al cliente. Los anteriores quedarán sustituidos. ¿Continuar?'
+      )
+    ) {
+      return;
+    }
+    setBusy('resend');
+    try {
+      const r = await call(`${base}/resend-documents`, { notifyCustomer: true });
+      if (r.data.order && 'events' in r.data.order) applyOrder(r.data.order);
+      else await load();
+      onChanged();
+      setPanel(null);
+      if (!r.ok) {
+        notify('error', r.data.error ?? 'No se pudieron reenviar los documentos.');
+        return;
+      }
+      const results: ResendResult[] = r.data.documents ?? [];
+      const problems = results.flatMap((d) => {
+        const label = B2B_DOCUMENT_TYPE_LABEL[d.type];
+        if (!d.issued) return [`${label} no generada: ${d.error ?? 'error de generación'}. Puedes reintentarlo.`];
+        if (!d.emailed) return [`${label} ${d.number} generada, pero no enviada: ${d.error ?? 'error de envío'}.`];
+        return [];
+      });
+      if (problems.length > 0) notify('error', problems.join(' '));
+      else notify('success', 'Proforma y presupuesto reenviados al cliente.');
+    } catch {
+      notify('error', 'Error de red. Inténtalo de nuevo.');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const generate = (type: B2bDocumentTypeValue, number?: string) => {
     if (
@@ -616,6 +785,11 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
         {/* Documents */}
         <Section title="Documentos">
           <div className="flex flex-wrap items-center gap-2 mb-3">
+            {canResend && (
+              <button type="button" className={btnPrimary} disabled={isBusy} onClick={() => void resendDocuments()}>
+                {busy === 'resend' ? 'Reenviando…' : 'Reenviar proforma y presupuesto'}
+              </button>
+            )}
             {eligible('INVOICE') && (
               <button type="button" className={btnFiscal} disabled={isBusy} onClick={() => openPanel('invoice')}>
                 Emitir factura definitiva
@@ -763,7 +937,124 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
 
         {/* Lines */}
         <Section title="Productos">
-          <B2bOrderLinesTable items={order.items} totals={order} />
+          {panel === 'edit' ? (
+            <div className="space-y-3">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-text-muted">
+                      <th scope="col" className="py-1 pr-2 font-normal">Producto</th>
+                      <th scope="col" className="py-1 pr-2 font-normal">Cantidad</th>
+                      <th scope="col" className="py-1 pr-2 font-normal">Descuento %</th>
+                      <th scope="col" className="py-1 font-normal"><span className="sr-only">Acciones</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dark-border">
+                    {editLines.map((l) => (
+                      <tr key={l.productId}>
+                        <td className="py-2 pr-2 text-text-primary">
+                          {l.name}
+                          {l.sku && <span className="block text-xs font-mono text-text-muted">{l.sku}</span>}
+                        </td>
+                        <td className="py-2 pr-2">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            step={1}
+                            min={1}
+                            max={999}
+                            aria-label={`Cantidad de ${l.name}`}
+                            aria-invalid={!editQtyValid(l)}
+                            className={`${inputClass} w-24`}
+                            value={l.quantity}
+                            onChange={(e) => updateEditLine(l.productId, { quantity: e.target.value })}
+                          />
+                        </td>
+                        <td className="py-2 pr-2">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min={0}
+                            max={100}
+                            placeholder="0"
+                            aria-label={`Descuento de ${l.name} en porcentaje`}
+                            aria-invalid={!editDiscountValid(l)}
+                            className={`${inputClass} w-24`}
+                            value={l.discountPercent}
+                            onChange={(e) => updateEditLine(l.productId, { discountPercent: e.target.value })}
+                          />
+                        </td>
+                        <td className="py-2 text-right">
+                          <button
+                            type="button"
+                            className={btnDanger}
+                            aria-label={`Quitar ${l.name}`}
+                            onClick={() => setEditLines((prev) => prev.filter((x) => x.productId !== l.productId))}
+                          >
+                            Quitar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {editLines.length === 0 && <p className="text-sm text-danger">El pedido debe tener al menos un producto.</p>}
+              <SearchableSelect
+                id="b2b-edit-product"
+                label="Añadir producto"
+                hint="Solo se muestran productos con precio B2B. Los precios se recalculan con el catálogo actual."
+                placeholder="Selecciona o busca…"
+                options={catalogOptions}
+                loading={catalogLoading}
+                emptyMessage="Ningún producto con precio B2B coincide"
+                onSelect={(o) => addEditProduct(o.data)}
+                renderOption={(o) => (
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 truncate text-text-primary">{o.data.name}</span>
+                    <span className="shrink-0 font-mono text-xs text-text-secondary">{o.data.sku}</span>
+                  </span>
+                )}
+              />
+              <div className="max-w-xs">
+                <label htmlFor="b2b-edit-shipping" className="block text-xs text-text-secondary mb-1">Gastos de envío (€, sin IVA)</label>
+                <input
+                  id="b2b-edit-shipping"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min={0}
+                  className={inputClass}
+                  value={editShipping}
+                  onChange={(e) => setEditShipping(e.target.value)}
+                  aria-invalid={!Number.isFinite(editShippingValue) || editShippingValue < 0}
+                />
+              </div>
+              <p className="text-xs text-text-secondary">
+                Al guardar, la proforma y el presupuesto actuales quedarán sustituidos. Reenvíalos después para que el cliente reciba los importes actualizados.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={btnPrimary} disabled={isBusy || !editValid} onClick={saveEdit}>
+                  {busy === 'modify' ? 'Guardando…' : 'Guardar cambios'}
+                </button>
+                <button type="button" className={btnSecondary} disabled={isBusy} onClick={() => setPanel(null)}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {modifyCheck.ok && (
+                <div className="mb-3 flex justify-end">
+                  <button type="button" className={btnSecondary} disabled={isBusy} onClick={openEdit}>
+                    Modificar pedido
+                  </button>
+                </div>
+              )}
+              <B2bOrderLinesTable items={order.items} totals={order} />
+            </>
+          )}
         </Section>
 
         <div className="grid gap-4 lg:grid-cols-2">

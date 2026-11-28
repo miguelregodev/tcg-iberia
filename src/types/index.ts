@@ -140,7 +140,7 @@ export type B2bFulfillmentStatusValue =
   | 'CANCELLED';
 export type B2bOrderSourceValue = 'CUSTOMER' | 'ADMIN';
 export type B2bDocumentTypeValue = 'INVOICE' | 'PROFORMA' | 'QUOTATION' | 'CORRECTIVE_INVOICE';
-export type B2bDocumentStatusValue = 'GENERATING' | 'ISSUED' | 'FAILED';
+export type B2bDocumentStatusValue = 'GENERATING' | 'ISSUED' | 'FAILED' | 'SUPERSEDED';
 export type B2bShippingProviderValue = 'CORREOS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
 
 /**

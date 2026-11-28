@@ -36,7 +36,7 @@ import { generateB2bDocumentNumber, requiresManualDocumentNumber } from './order
 import { generateB2bDocumentPdf, type B2bDocumentPayload } from './invoice-pdf';
 import { getB2bDocumentObject, headB2bDocumentObject, putB2bDocumentObject } from './document-storage';
 import { recordB2bOrderEvent, recordB2bOrderEventSafe } from './audit';
-import { getDocumentEligibility } from './order-status';
+import { canModifyOrder, getDocumentEligibility } from './order-status';
 import { B2bServiceError } from './errors';
 import { customerToSnapshot, readCustomerSnapshot, readOrderItems } from './snapshots';
 import { fromCents, toCents } from './pricing';
@@ -530,6 +530,91 @@ export async function emailB2bDocument(input: {
     });
     return { sent: false, error };
   }
+}
+
+export interface ResendDocumentResult {
+  type: 'PROFORMA' | 'QUOTATION';
+  number: string | null;
+  issued: boolean;
+  emailed: boolean;
+  error: string | null;
+}
+
+/**
+ * Supersedes the active proforma and quotation of an open order and issues
+ * fresh ones (new numbers, current lines and totals), optionally emailing
+ * both to the customer. Superseded documents are kept for the audit trail
+ * but no longer count as active.
+ */
+export async function resendB2bOrderDocuments(input: {
+  orderId: string;
+  actor: string;
+  orderUrl: string;
+  notifyCustomer: boolean;
+}): Promise<ResendDocumentResult[]> {
+  const order = await db.b2bOrder.findUnique({
+    where: { id: input.orderId },
+    include: { documents: true },
+  });
+  if (!order) throw new B2bServiceError('Pedido no encontrado.', 404);
+
+  const docStates = order.documents.map((d) => ({
+    id: d.id,
+    type: d.type,
+    status: d.status,
+    correctsDocumentId: d.correctsDocumentId,
+  }));
+  const modifiable = canModifyOrder(order, docStates);
+  if (!modifiable.ok) throw new B2bServiceError(modifiable.error, 409);
+
+  // A document holds its uniqueness slot while it is active (not superseded).
+  const stale = order.documents.filter(
+    (d) => (d.type === 'PROFORMA' || d.type === 'QUOTATION') && d.uniquenessKey !== null
+  );
+  if (stale.length > 0) {
+    await db.$transaction(async (tx) => {
+      for (const doc of stale) {
+        await tx.b2bDocument.update({
+          where: { id: doc.id },
+          data: { status: 'SUPERSEDED', uniquenessKey: null },
+        });
+        await recordB2bOrderEvent(tx, order.id, 'DOCUMENT_SUPERSEDED', input.actor, {
+          documentId: doc.id,
+          type: doc.type,
+          number: doc.number,
+        });
+      }
+    });
+  }
+
+  const results: ResendDocumentResult[] = [];
+  for (const type of ['PROFORMA', 'QUOTATION'] as const) {
+    try {
+      const outcome = await issueB2bDocument({ orderId: order.id, type, actor: input.actor });
+      if (!outcome.issued) {
+        results.push({ type, number: outcome.document.number, issued: false, emailed: false, error: outcome.error });
+        continue;
+      }
+      let emailed = false;
+      let error: string | null = null;
+      if (input.notifyCustomer) {
+        const email = await emailB2bDocument({
+          orderId: order.id,
+          documentId: outcome.document.id,
+          actor: input.actor,
+          orderUrl: input.orderUrl,
+          pdf: outcome.pdf,
+        });
+        emailed = email.sent;
+        error = email.error;
+      }
+      results.push({ type, number: outcome.document.number, issued: true, emailed, error });
+    } catch (err) {
+      if (!(err instanceof B2bServiceError)) throw err;
+      results.push({ type, number: null, issued: false, emailed: false, error: err.message });
+    }
+  }
+  return results;
 }
 
 /** HTTP response streaming an authorized document PDF. */
