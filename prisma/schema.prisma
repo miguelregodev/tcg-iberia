@@ -658,12 +658,16 @@ model User {
   province      String?   @db.VarChar(100)
   country       String?   @db.VarChar(100) @default("España")
   role          UserRole  @default(USER)
+  /// Set on password reset. JWT sessions issued before this instant are
+  /// rejected by the `jwt` callback in src/lib/auth.ts.
+  passwordChangedAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   // Auth.js relations
   accounts      Account[]
   sessions      Session[]
+  passwordResetTokens PasswordResetToken[]
 
   // Domain relations
   favorites     Favorite[]
@@ -929,6 +933,56 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+// ─── Password recovery (customers + B2B) ────────────────────────────────────
+
+enum PasswordResetAccountType {
+  CUSTOMER
+  B2B
+}
+
+/// Single-use password-reset token for either a customer (`User`) or a B2B
+/// customer. Exactly one of userId / b2bCustomerId is set (DB CHECK
+/// constraint). Only the SHA-256 hash of the raw token is stored; see
+/// src/lib/password-reset/service.ts.
+model PasswordResetToken {
+  id            String                   @id @default(cuid())
+  accountType   PasswordResetAccountType
+  userId        String?
+  b2bCustomerId String?
+  tokenHash     String                   @unique @db.VarChar(128) // hex SHA-256 of the raw token
+  createdAt     DateTime                 @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  revokedAt     DateTime?
+
+  user          User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  b2bCustomer   B2bCustomer?             @relation(fields: [b2bCustomerId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt, revokedAt])
+  @@index([b2bCustomerId, usedAt, revokedAt])
+  @@index([expiresAt])
+}
+
+enum PasswordResetAttemptKind {
+  REQUEST // reset link requested
+  TOKEN   // reset token validated / consumed
+}
+
+/// Rate-limiting log for the password-recovery endpoints (DB-backed so it
+/// works across serverless invocations). Emails are stored as SHA-256 hashes.
+model PasswordResetAttempt {
+  id         String                   @id @default(cuid())
+  kind       PasswordResetAttemptKind
+  emailHash  String?                  @db.VarChar(64)
+  ipAddress  String?                  @db.VarChar(64)
+  success    Boolean                  @default(true)
+  createdAt  DateTime                 @default(now())
+
+  @@index([kind, emailHash, createdAt])
+  @@index([kind, ipAddress, createdAt])
+  @@index([createdAt])
+}
+
 /// Favorite product saved by a user
 model Favorite {
   id        String   @id @default(cuid())
@@ -1160,6 +1214,7 @@ model B2bCustomer {
   request            B2bRequest?
   sessions           B2bSession[]
   activationTokens   B2bActivationToken[]
+  passwordResetTokens PasswordResetToken[]
   loginAudits        B2bLoginAudit[]
   orders             B2bOrder[]
   documents          B2bDocument[]
