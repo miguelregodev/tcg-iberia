@@ -322,16 +322,16 @@ export default function AdminOrdersPage() {
                 Nuevo pedido
               </Link>
               <label htmlFor="orderSearch" className="sr-only">
-                Buscar por número de pedido
+                Buscar por número de pedido, cliente, email o producto
               </label>
               <input
                 id="orderSearch"
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Buscar por nº de pedido..."
-                aria-label="Buscar por número de pedido"
-                className="border border-dark-border rounded-lg px-3 py-2 bg-dark-surface text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-premium-gold w-56"
+                placeholder="Pedido, cliente, email o producto..."
+                aria-label="Buscar por número de pedido, cliente, email o producto"
+                className="border border-dark-border rounded-lg px-3 py-2 bg-dark-surface text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-premium-gold w-72"
               />
               <label htmlFor="filterStatus" className="text-text-secondary font-medium">
                 Estado:

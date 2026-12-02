@@ -33,7 +33,32 @@ export async function GET(request: NextRequest) {
 
     const conditions: any[] = [];
     if (search) {
-      conditions.push({ orderNumber: { contains: search, mode: 'insensitive' as const } });
+      const likePattern = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const productOrders = await db.$queryRaw<{ id: string }[]>`
+        SELECT o."id" FROM "Order" o
+        WHERE CASE WHEN jsonb_typeof(o."items") = 'array'
+          THEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(o."items") AS item
+            WHERE item->>'name' ILIKE ${likePattern}
+          )
+          ELSE false END
+      `;
+      conditions.push({
+        OR: [
+          { orderNumber: { contains: search, mode: 'insensitive' as const } },
+          { fullName: { contains: search, mode: 'insensitive' as const } },
+          { email: { contains: search, mode: 'insensitive' as const } },
+          {
+            user: {
+              OR: [
+                { fullName: { contains: search, mode: 'insensitive' as const } },
+                { email: { contains: search, mode: 'insensitive' as const } },
+              ],
+            },
+          },
+          { id: { in: productOrders.map((o) => o.id) } },
+        ],
+      });
     }
     if (statusFilter && VALID_ORDER_STATUS.includes(statusFilter as OrderStatus)) {
       conditions.push({ status: statusFilter as OrderStatus });
