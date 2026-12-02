@@ -30,6 +30,12 @@ describe('independent payment / fulfillment statuses', () => {
     expect(canChangeFulfillment(state({ status: 'PENDING' }), 'PROCESSING').ok).toBe(false);
   });
 
+  it('allows marking an unshipped confirmed order as delivered', () => {
+    expect(canChangeFulfillment(state({ fulfillmentStatus: 'PENDING' }), 'DELIVERED').ok).toBe(true);
+    expect(canChangeFulfillment(state({ fulfillmentStatus: 'PROCESSING' }), 'DELIVERED').ok).toBe(true);
+    expect(canChangeFulfillment(state({ status: 'PENDING' }), 'DELIVERED').ok).toBe(false);
+  });
+
   it('validates payment transitions', () => {
     expect(allowedPaymentTargets(state())).toEqual(['PAID', 'CANCELLED']);
     expect(allowedPaymentTargets(state({ paymentStatus: 'PAID' }))).toEqual(['PENDING', 'REFUNDED']);
@@ -40,7 +46,7 @@ describe('independent payment / fulfillment statuses', () => {
   });
 
   it('validates fulfillment transitions', () => {
-    expect(allowedFulfillmentTargets(state())).toEqual(['PROCESSING', 'SHIPPED']);
+    expect(allowedFulfillmentTargets(state())).toEqual(['PROCESSING', 'SHIPPED', 'DELIVERED']);
     expect(allowedFulfillmentTargets(state({ fulfillmentStatus: 'SHIPPED' }))).toEqual(['DELIVERED', 'RETURNED']);
     expect(canChangeFulfillment(state({ fulfillmentStatus: 'PENDING' }), 'RETURNED').ok).toBe(false);
     expect(canChangeFulfillment(state({ fulfillmentStatus: 'RETURNED' }), 'SHIPPED').ok).toBe(false);

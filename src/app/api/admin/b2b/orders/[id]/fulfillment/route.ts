@@ -4,13 +4,15 @@
  * Body: {
  *   status: 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'RETURNED',
  *   trackingNumber?: string, shippingProvider?: 'CORREOS'|'CORREOS_EXPRESS'|'MRW'|'SEUR'|'CTT_EXPRESS',
- *   reason?: string  (return reason)
+ *   reason?: string  (return reason),
+ *   notifyCustomer?: boolean  (SHIPPED only; defaults to true)
  * }
  *
  * SHIPPED requires a tracking number and a carrier (same carriers as the B2C
  * order system). On the first transition to SHIPPED the customer is emailed
- * AFTER the change is committed; an email failure is recorded and never
- * rolls the shipment back (retry via /shipping-email). Sending SHIPPED for an
+ * AFTER the change is committed, unless notifyCustomer is false. An email
+ * failure is recorded and never rolls the shipment back (retry via
+ * /shipping-email). Sending SHIPPED for an
  * already-shipped order updates the tracking data without re-notifying.
  * Returns never modify the payment status.
  */
@@ -52,6 +54,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       trackingNumber: optionalString(body.trackingNumber, 100),
       shippingProvider: optionalString(body.shippingProvider, 20),
       reason: optionalString(body.reason, 1000),
+      notifyCustomer: body.notifyCustomer !== false,
     });
   } catch (err) {
     return b2bErrorResponse(err, 'admin_update_fulfillment', { orderId: id });

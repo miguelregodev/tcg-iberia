@@ -6,6 +6,7 @@
  *   lifecycle   (status)            PENDING → ACCEPTED | REJECTED | CANCELLED
  *   payment     (paymentStatus)     PENDING ⇄ PAID → REFUNDED ; PENDING ⇄ CANCELLED
  *   fulfillment (fulfillmentStatus) PENDING ⇄ PROCESSING → SHIPPED → DELIVERED → RETURNED
+ *   (DELIVERED may also be reached directly from PENDING or PROCESSING)
  *   documents   (B2bDocument rows)  see getDocumentEligibility()
  *
  * Cross-dimension rules are deliberately minimal:
@@ -141,8 +142,8 @@ export function allowedPaymentTargets(order: B2bOrderState): B2bPaymentStatusVal
 // ── Fulfillment ─────────────────────────────────────────────────────────────
 
 const FULFILLMENT_TRANSITIONS: Record<B2bFulfillmentStatusValue, readonly B2bFulfillmentStatusValue[]> = {
-  PENDING: ['PROCESSING', 'SHIPPED'],
-  PROCESSING: ['PENDING', 'SHIPPED'],
+  PENDING: ['PROCESSING', 'SHIPPED', 'DELIVERED'],
+  PROCESSING: ['PENDING', 'SHIPPED', 'DELIVERED'],
   SHIPPED: ['DELIVERED', 'RETURNED'],
   DELIVERED: ['RETURNED'],
   RETURNED: [],
@@ -162,7 +163,7 @@ export function canChangeFulfillment(
       `No se puede pasar de "${B2B_FULFILLMENT_STATUS_LABEL[order.fulfillmentStatus]}" a "${B2B_FULFILLMENT_STATUS_LABEL[to]}".`
     );
   }
-  if ((to === 'PROCESSING' || to === 'SHIPPED') && order.status !== 'ACCEPTED') {
+  if ((to === 'PROCESSING' || to === 'SHIPPED' || to === 'DELIVERED') && order.status !== 'ACCEPTED') {
     return fail('Solo los pedidos confirmados pueden prepararse o enviarse.');
   }
   return ok;

@@ -174,6 +174,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
   const [internalNotes, setInternalNotes] = useState('');
   const [customerNotes, setCustomerNotes] = useState('');
   const [emailOnGenerate, setEmailOnGenerate] = useState(false);
+  const [notifyOnShip, setNotifyOnShip] = useState(true);
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const invoiceNumberValid = INVOICE_NUMBER_RE.test(invoiceNumber.trim());
   const [editLines, setEditLines] = useState<EditLine[]>([]);
@@ -686,6 +687,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                     if (to === 'SHIPPED') {
                       setCarrier('');
                       setTracking('');
+                      setNotifyOnShip(true);
                       setPanel('ship');
                     } else if (to === 'RETURNED') {
                       setPanel('return');
@@ -730,7 +732,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                   void act(
                     panel,
                     `${base}/fulfillment`,
-                    { status: 'SHIPPED', shippingProvider: carrier, trackingNumber: tracking },
+                    { status: 'SHIPPED', shippingProvider: carrier, trackingNumber: tracking, notifyCustomer: notifyOnShip },
                     panel === 'ship' ? 'Pedido marcado como enviado.' : 'Datos de seguimiento actualizados.'
                   );
                 }}
@@ -750,9 +752,15 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                 </div>
                 <p className="sm:col-span-2 text-xs text-text-secondary">
                   {panel === 'ship'
-                    ? 'Al confirmar se guardará el envío y se notificará al cliente por email.'
+                    ? 'Se guardará el envío y el cliente recibirá el email de envío solo si lo marcas abajo.'
                     : 'La modificación no reenvía el email automáticamente.'}
                 </p>
+                {panel === 'ship' && (
+                  <label className="sm:col-span-2 flex items-center gap-2 text-xs text-text-secondary">
+                    <input type="checkbox" className="accent-premium-gold" checked={notifyOnShip} onChange={(e) => setNotifyOnShip(e.target.checked)} />
+                    Enviar email de envío al cliente
+                  </label>
+                )}
                 <div className="sm:col-span-2 flex gap-2">
                   <button type="submit" className={btnPrimary} disabled={isBusy || !carrier || tracking.trim().length < 3}>
                     {panel === 'ship' ? 'Confirmar envío' : 'Guardar seguimiento'}

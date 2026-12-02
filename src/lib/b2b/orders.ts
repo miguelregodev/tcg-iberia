@@ -454,6 +454,7 @@ export async function updateB2bFulfillment(input: {
   trackingNumber: string | null;
   shippingProvider: string | null;
   reason: string | null;
+  notifyCustomer?: boolean;
 }): Promise<{ order: OrderWithCustomer; shouldNotify: boolean }> {
   const order = await loadOrder(input.orderId);
   assertRule(canChangeFulfillment(order, input.status));
@@ -508,7 +509,7 @@ export async function updateB2bFulfillment(input: {
         },
       ]
     );
-    return { order: updated, shouldNotify: true };
+    return { order: updated, shouldNotify: input.notifyCustomer !== false };
   }
 
   const data: Prisma.B2bOrderUpdateManyMutationInput = { fulfillmentStatus: input.status };
