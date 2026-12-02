@@ -1,6 +1,7 @@
 # Environment variables
 .env
 .env.local
+.env.example
 .env.*.local
 .env.production.local
 
@@ -58,3 +59,4 @@ prisma/migrations/*/migration.lock.key
 .claude/
 *.md
 *.pdf
+.env.example

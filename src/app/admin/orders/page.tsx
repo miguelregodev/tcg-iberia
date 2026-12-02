@@ -8,7 +8,7 @@ import { ORDER_ITEM_VARIANT_LABEL, getOrderItemVariant } from '@/lib/orders/item
 
 type OrderStatus = 'PROCESSING' | 'SHIPPED' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'DEVUELTO';
 type PaymentStatus = 'PENDING_PAYMENT' | 'PAID' | 'PAYMENT_FAILED' | 'CANCELLED';
-type ShippingProvider = 'CORREOS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
+type ShippingProvider = 'CORREOS' | 'CORREOS_EXPRESS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
 
 interface OrderItem {
   id?: string;
@@ -412,6 +412,7 @@ export default function AdminOrdersPage() {
                     >
                       <option value="">Seleccionar transportista...</option>
                       <option value="CORREOS">Correos</option>
+                      <option value="CORREOS_EXPRESS">Correos Express</option>
                       <option value="MRW">MRW</option>
                       <option value="SEUR">SEUR</option>
                       <option value="CTT_EXPRESS">CTT Express</option>

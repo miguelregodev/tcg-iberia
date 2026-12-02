@@ -8,7 +8,7 @@ import { isAdminAuthenticated } from '@/lib/admin-auth';
 const VALID_ORDER_STATUS = ['PROCESSING', 'SHIPPED', 'COMPLETED', 'FAILED', 'CANCELLED', 'DEVUELTO'] as const;
 type OrderStatus = (typeof VALID_ORDER_STATUS)[number];
 
-const VALID_SHIPPING_PROVIDERS = ['CORREOS', 'MRW', 'SEUR', 'CTT_EXPRESS'] as const;
+const VALID_SHIPPING_PROVIDERS = ['CORREOS', 'CORREOS_EXPRESS', 'MRW', 'SEUR', 'CTT_EXPRESS'] as const;
 type ShippingProviderType = (typeof VALID_SHIPPING_PROVIDERS)[number];
 
 function isAuthenticated(request: NextRequest): boolean {

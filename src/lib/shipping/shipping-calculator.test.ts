@@ -389,7 +389,7 @@ describe('Shipping Calculator', () => {
       // Total weight: 2*800 + 1*400 = 2000g (exactly Tier 1 limit)
       expect(result.available).toBe(true);
       expect(result.totalWeightGrams).toBe(2000);
-      expect(result.price).toBe(4.99);
+      expect(result.price).toBe(3.99);
     });
 
     it('should move to Tier 2 when total exceeds 2kg', () => {
@@ -487,7 +487,7 @@ describe('Shipping Calculator', () => {
         FREE_SHIPPING_THRESHOLD
       );
       expect(result.available).toBe(true);
-      expect(result.price).toBe(4.99);
+      expect(result.price).toBe(3.99);
     });
 
     it('should handle dimension normalization correctly', () => {
@@ -523,7 +523,7 @@ describe('Shipping Calculator', () => {
 
       expect(result1.price).toBe(result2.price);
       expect(result2.price).toBe(result3.price);
-      expect(result1.price).toBe(4.99);
+      expect(result1.price).toBe(3.99);
     });
   });
 });

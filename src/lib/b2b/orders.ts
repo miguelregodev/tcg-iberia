@@ -72,7 +72,7 @@ import {
   type AdminOrderFilters,
 } from './admin-order-filters';
 
-export const B2B_SHIPPING_PROVIDERS: readonly ShippingProvider[] = ['CORREOS', 'MRW', 'SEUR', 'CTT_EXPRESS'];
+export const B2B_SHIPPING_PROVIDERS: readonly ShippingProvider[] = ['CORREOS', 'CORREOS_EXPRESS', 'MRW', 'SEUR', 'CTT_EXPRESS'];
 const TRACKING_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,99}$/;
 
 // ── Pricing / creation ──────────────────────────────────────────────────────

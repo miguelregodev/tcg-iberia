@@ -85,7 +85,7 @@ interface ResendResult {
   error?: string | null;
 }
 
-const CARRIERS: ShippingProvider[] = ['CORREOS', 'MRW', 'SEUR', 'CTT_EXPRESS'];
+const CARRIERS: ShippingProvider[] = ['CORREOS', 'CORREOS_EXPRESS', 'MRW', 'SEUR', 'CTT_EXPRESS'];
 const GENERATION_LOCK_MS = 3 * 60 * 1000;
 
 const PAYMENT_ACTION_LABEL: Record<B2bPaymentStatusValue, string> = {

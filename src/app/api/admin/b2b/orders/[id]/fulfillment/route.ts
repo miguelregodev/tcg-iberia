@@ -3,7 +3,7 @@
  *
  * Body: {
  *   status: 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'RETURNED',
- *   trackingNumber?: string, shippingProvider?: 'CORREOS'|'MRW'|'SEUR'|'CTT_EXPRESS',
+ *   trackingNumber?: string, shippingProvider?: 'CORREOS'|'CORREOS_EXPRESS'|'MRW'|'SEUR'|'CTT_EXPRESS',
  *   reason?: string  (return reason)
  * }
  *

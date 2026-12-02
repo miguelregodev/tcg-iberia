@@ -33,6 +33,7 @@ enum ShippingProvider {
   MRW
   SEUR
   CTT_EXPRESS
+  CORREOS_EXPRESS
 }
 
 enum PaymentStatus {
