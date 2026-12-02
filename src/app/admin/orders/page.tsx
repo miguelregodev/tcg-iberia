@@ -318,6 +318,9 @@ export default function AdminOrdersPage() {
             </div>
 
             <div className="flex items-center gap-3 text-sm">
+              <Link href="/admin/orders/new" className="rounded-lg bg-premium-gold px-4 py-2 font-semibold text-black focus:outline-none focus:ring-2 focus:ring-premium-gold">
+                Nuevo pedido
+              </Link>
               <label htmlFor="orderSearch" className="sr-only">
                 Buscar por número de pedido
               </label>

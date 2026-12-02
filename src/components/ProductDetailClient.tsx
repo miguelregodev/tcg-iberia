@@ -12,9 +12,13 @@ import { trackPreorderViewed, trackProductViewed } from '@/lib/analytics/events'
 import { formatReleaseDate, getProductInventoryState, getProductPurchaseLabel, getProductQuantityLimit, getProductStatusLabel } from '@/lib/products/state';
 import { getEstimatedDeliveryRange } from '@/lib/shipping/delivery-estimate';
 import { useB2BSession } from '@/context/B2BSessionContext';
+import { LoyaltyPointsBadge } from './LoyaltyPointsBadge';
+import type { ProductPointsEstimate } from '@/lib/loyalty/product-points';
 
 interface ProductDetailClientProps {
   product: Product;
+  /** Default (lowest) tier estimate; null when customers cannot earn points. */
+  loyaltyEstimate?: ProductPointsEstimate | null;
 }
 
 function getLanguageFlag(language: string): { path: string; name: string } {
@@ -28,7 +32,7 @@ function getLanguageFlag(language: string): { path: string; name: string } {
   return flags[language] || flags.ENGLISH;
 }
 
-export function ProductDetailClient({ product }: ProductDetailClientProps) {
+export function ProductDetailClient({ product, loyaltyEstimate = null }: ProductDetailClientProps) {
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [variant, setVariant] = useState<'sealed' | 'live'>(
@@ -346,6 +350,12 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
                   </div>
                 )}
               </div>
+
+            <LoyaltyPointsBadge
+              productId={product.id}
+              variant={hasLiveOpening ? variant : 'sealed'}
+              defaultEstimate={loyaltyEstimate}
+            />
 
             {/* Description */}
             <div className="mb-8">

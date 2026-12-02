@@ -1,6 +1,6 @@
 'use client';
 
-import { useCart } from '@/context/CartContext';
+import { rememberPendingCheckout, useCart } from '@/context/CartContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -466,6 +466,7 @@ export function CheckoutForm() {
       createInput('Ds_MerchantParameters', paymentData.Ds_MerchantParameters);
       createInput('Ds_Signature', paymentData.Ds_Signature);
 
+      rememberPendingCheckout(paymentData.orderNumber, cartId);
       document.body.appendChild(form);
       form.submit();
     } catch (err) {

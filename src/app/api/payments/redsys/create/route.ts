@@ -34,7 +34,7 @@ import { RETRIABLE_PAYMENT_STATUSES } from '@/lib/orders/retry';
 import { calculateTaxExclusiveProducts } from '@/lib/loyalty/calculations';
 import { isLoyaltyCheckoutEnabled } from '@/lib/loyalty/local-preview';
 import { lockAccount, LoyaltyOperationError } from '@/lib/loyalty/ledger';
-import { reserveRedemption } from '@/lib/loyalty/redemption';
+import { releaseRedemption, reserveRedemption } from '@/lib/loyalty/redemption';
 import { getRedsysConfig, getRedsysApiUrl } from '@/lib/payments/redsys/config';
 import { nextRedsysOrderId } from '@/lib/payments/redsys/orderId';
 import {
@@ -44,6 +44,9 @@ import {
 import {
   RedsysMerchantParameters,
 } from '@/lib/payments/redsys/types';
+
+/** Loyalty orders still awaiting a Redsys result after this long are treated as abandoned. */
+const LOYALTY_PENDING_TIMEOUT_MS = 60 * 60 * 1000;
 
 interface CheckoutItem {
   id: string;
@@ -200,6 +203,24 @@ export async function POST(request: NextRequest) {
       if (!loyaltyEnabled && requestedPoints.greaterThan(0)) throw new LoyaltyOperationError('El canje no está disponible.');
       if (loyaltyEnabled && sessionUserId) {
         await lockAccount(tx, sessionUserId);
+        if (cartId) {
+          const stale = await tx.order.findMany({
+            where: {
+              cartId,
+              paymentStatus: 'PENDING_PAYMENT',
+              createdAt: { lt: new Date(Date.now() - LOYALTY_PENDING_TIMEOUT_MS) },
+              loyaltyPurchase: { userId: sessionUserId },
+            },
+            select: { id: true },
+          });
+          for (const staleOrder of stale) {
+            await tx.order.update({
+              where: { id: staleOrder.id },
+              data: { paymentStatus: 'PAYMENT_FAILED', status: 'FAILED' },
+            });
+            await releaseRedemption(tx, staleOrder.id, new Date());
+          }
+        }
         const pending = cartId && await tx.order.findFirst({
           where: { cartId, paymentStatus: 'PENDING_PAYMENT', loyaltyPurchase: { userId: sessionUserId } },
           select: { id: true },

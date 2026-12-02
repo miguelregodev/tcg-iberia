@@ -84,7 +84,9 @@ export default function CheckoutPaymentSuccessClient({ orderNumber }: Props) {
     }
 
     let pollingAttempts = 0;
-    const maxPollingAttempts = 6; // Poll for up to 30 seconds
+    // Redsys notifications can arrive well after the redirect; keep polling long enough
+    // to see PAID so the cart is cleared.
+    const maxPollingAttempts = 60; // Poll for up to 5 minutes
 
     const fetchOrder = async () => {
       try {

@@ -73,6 +73,7 @@ export async function handlePaymentSuccess(context: PaymentSuccessContext) {
           shippingProvince: true,
           shippingMode: true,
           status: true,
+          stockReservedAt: true,
           loyaltyPurchase: { select: { shippingGross: true, userId: true } },
           loyaltyRedemption: { select: { discountGross: true } },
         },
@@ -96,7 +97,7 @@ export async function handlePaymentSuccess(context: PaymentSuccessContext) {
       }
 
       // Decrement stock for all items (preorders share the same stock pool)
-      if (Array.isArray(currentOrder.items)) {
+      if (!currentOrder.stockReservedAt && Array.isArray(currentOrder.items)) {
         const items = currentOrder.items as Array<{
           id?: string;
           isPreorder?: boolean;

@@ -252,6 +252,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true }, { status: 200 });
     }
 
+    // A loyalty order already expired (points released) must not be confirmed late:
+    // the points may have been reused. Flag it for a manual refund instead.
+    if (order.loyaltyPurchase && order.paymentStatus === 'PAYMENT_FAILED' && isRedsysResponseSuccess(responseCode)) {
+      captureServerError({
+        error: new Error('Successful Redsys payment received for an expired loyalty order'),
+        module: 'redsys_notification_late_loyalty_success',
+        extra: { orderId: order.id, orderNumber: order.orderNumber, redsysOrderId, responseCode },
+      });
+      return NextResponse.json({ received: true }, { status: 200 });
+    }
+
     // A late failure/cancel notification must not override an already-paid order
     if (order.paymentStatus === 'PAID' && !isRedsysResponseSuccess(responseCode)) {
       return NextResponse.json({ received: true }, { status: 200 });
