@@ -353,6 +353,42 @@ function RequestsTab({
 
 // ── Request review modal ────────────────────────────────────────────────────
 
+interface B2bClientForm {
+  companyName: string;
+  vatNumber: string;
+  modelo036Verified: boolean;
+  equivalenceSurcharge: boolean;
+  activity: B2bActivity | '';
+  activityOther: string;
+  shippingAddress: string;
+  billingAddress: string;
+  contactName: string;
+  nationalId: string;
+  phone: string;
+  website: string;
+  estimatedVolume: string;
+  preferredLanguages: string;
+  notes: string;
+}
+
+const EMPTY_B2B_CLIENT_FORM: B2bClientForm = {
+  companyName: '',
+  vatNumber: '',
+  modelo036Verified: false,
+  equivalenceSurcharge: false,
+  activity: '',
+  activityOther: '',
+  shippingAddress: '',
+  billingAddress: '',
+  contactName: '',
+  nationalId: '',
+  phone: '',
+  website: '',
+  estimatedVolume: '',
+  preferredLanguages: '',
+  notes: '',
+};
+
 function RequestReviewModal({
   request,
   onClose,
@@ -365,7 +401,7 @@ function RequestReviewModal({
   notify: (type: 'success' | 'error', message: string) => void;
 }) {
   const readOnly = request.status !== 'PENDING';
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<B2bClientForm>({
     companyName: request.companyName ?? '',
     vatNumber: request.vatNumber ?? '',
     modelo036Verified: request.modelo036Verified,
@@ -386,19 +422,6 @@ function RequestReviewModal({
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
-
-  const bind = <K extends keyof typeof form>(field: K) => ({
-    value: form[field] as string | boolean,
-    onChange: (
-      e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
-    ) => {
-      const value =
-        e.target.type === 'checkbox'
-          ? (e.target as HTMLInputElement).checked
-          : e.target.value;
-      setForm((p) => ({ ...p, [field]: value }));
-    },
-  });
 
   const save = async () => {
     setSaving(true);
@@ -496,171 +519,7 @@ function RequestReviewModal({
         </div>
 
         <div className="px-6 py-6 space-y-4">
-          <div className="grid md:grid-cols-2 gap-4">
-            <Field label="Razón social" required>
-              <input
-                type="text"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('companyName') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-            <Field label="NIF / CIF / VAT" required>
-              <input
-                type="text"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('vatNumber') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <input
-              id="modelo036"
-              type="checkbox"
-              checked={form.modelo036Verified}
-              onChange={(e) => setForm((p) => ({ ...p, modelo036Verified: e.target.checked }))}
-              disabled={readOnly}
-              className="h-4 w-4 rounded border-dark-border text-premium-gold focus:ring-premium-gold"
-            />
-            <label htmlFor="modelo036" className="text-sm text-text-primary">
-              Modelo 036 verificado
-            </label>
-          </div>
-
-          <div>
-            <div className="flex items-center gap-2">
-              <input
-                id="request-equivalence-surcharge"
-                type="checkbox"
-                checked={form.equivalenceSurcharge}
-                onChange={(e) => setForm((p) => ({ ...p, equivalenceSurcharge: e.target.checked }))}
-                disabled={readOnly}
-                aria-describedby="request-equivalence-surcharge-help"
-                className="h-4 w-4 rounded border-dark-border text-premium-gold focus:ring-premium-gold"
-              />
-              <label htmlFor="request-equivalence-surcharge" className="text-sm text-text-primary">
-                Cliente en Recargo de Equivalencia
-              </label>
-            </div>
-            <p id="request-equivalence-surcharge-help" className="mt-1 ml-6 text-xs text-text-secondary">
-              Aplica un 5,2% adicional sobre la base imponible en los pedidos nuevos y aparece como concepto propio en la factura.
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <Field label="Tipo de actividad" required>
-              <select
-                value={form.activity}
-                onChange={(e) => setForm((p) => ({ ...p, activity: e.target.value as B2bActivity }))}
-                disabled={readOnly}
-                className={inputClass}
-              >
-                <option value="">— Selecciona —</option>
-                {ACTIVITY_OPTIONS.map((a) => (
-                  <option key={a.value} value={a.value}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {form.activity === 'OTHER' && (
-              <Field label="Describe la actividad">
-                <input
-                  type="text"
-                  className={inputClass}
-                  disabled={readOnly}
-                  {...(bind('activityOther') as React.InputHTMLAttributes<HTMLInputElement>)}
-                />
-              </Field>
-            )}
-          </div>
-
-          <Field label="Dirección de envío" required>
-            <textarea
-              rows={2}
-              className={inputClass}
-              disabled={readOnly}
-              {...(bind('shippingAddress') as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
-            />
-          </Field>
-
-          <Field label="Dirección de facturación (si es distinta)">
-            <textarea
-              rows={2}
-              className={inputClass}
-              disabled={readOnly}
-              {...(bind('billingAddress') as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
-            />
-          </Field>
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <Field label="Persona de contacto" required>
-              <input
-                type="text"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('contactName') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-            <Field label="DNI / NIE / Pasaporte">
-              <input
-                type="text"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('nationalId') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <Field label="Teléfono" required>
-              <input
-                type="tel"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('phone') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-            <Field label="Sitio web">
-              <input
-                type="url"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('website') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <Field label="Volumen mensual estimado">
-              <input
-                type="text"
-                className={inputClass}
-                disabled={readOnly}
-                {...(bind('estimatedVolume') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-            <Field label="Idiomas preferentes">
-              <input
-                type="text"
-                className={inputClass}
-                disabled={readOnly}
-                placeholder="Ej.: Japonés, Inglés"
-                {...(bind('preferredLanguages') as React.InputHTMLAttributes<HTMLInputElement>)}
-              />
-            </Field>
-          </div>
-
-          <Field label="Notas adicionales">
-            <textarea
-              rows={3}
-              className={inputClass}
-              disabled={readOnly}
-              {...(bind('notes') as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
-            />
-          </Field>
+          <B2bClientFormFields form={form} setForm={setForm} readOnly={readOnly} />
 
           {request.status === 'REJECTED' && request.rejectionReason && (
             <div className="rounded-lg bg-dark-surfaceHover border border-dark-border p-4 text-sm text-text-secondary">
@@ -735,6 +594,7 @@ function CustomersTab({
   const [statusFilter, setStatusFilter] = useState<'ALL' | B2bCustomerStatus>('ALL');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<B2bCustomer | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const fetchCustomers = useCallback(async () => {
     setLoading(true);
@@ -841,6 +701,13 @@ function CustomersTab({
             <option value="ACTIVE">Activo</option>
             <option value="DISABLED">Desactivado</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="px-4 py-2 rounded-lg bg-premium-gold text-dark-bg text-sm font-semibold hover:opacity-90"
+          >
+            Nuevo cliente
+          </button>
           <span className="ml-auto text-xs text-text-muted">
             {customers.length} clientes
           </span>
@@ -951,6 +818,17 @@ function CustomersTab({
           </table>
         </div>
       </div>
+
+      {creating && (
+        <CustomerCreateModal
+          onClose={() => setCreating(false)}
+          onCreated={() => {
+            setCreating(false);
+            void fetchCustomers();
+          }}
+          notify={notify}
+        />
+      )}
 
       {editing && (
         <CustomerEditModal
@@ -1192,6 +1070,300 @@ function CustomerEditModal({
             className="px-4 py-2.5 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
           >
             {saving ? 'Guardando…' : 'Guardar cambios'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared B2B client form (review request + create client)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function B2bClientFormFields({
+  form,
+  setForm,
+  readOnly,
+}: {
+  form: B2bClientForm;
+  setForm: React.Dispatch<React.SetStateAction<B2bClientForm>>;
+  readOnly: boolean;
+}) {
+  const bind = <K extends keyof B2bClientForm>(field: K) => ({
+    value: form[field] as string | boolean,
+    onChange: (
+      e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+    ) => {
+      const value =
+        e.target.type === 'checkbox'
+          ? (e.target as HTMLInputElement).checked
+          : e.target.value;
+      setForm((p) => ({ ...p, [field]: value }));
+    },
+  });
+
+  return (
+    <>
+      <div className="grid md:grid-cols-2 gap-4">
+        <Field label="Razón social" required>
+          <input
+            type="text"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('companyName') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+        <Field label="NIF / CIF / VAT" required>
+          <input
+            type="text"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('vatNumber') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <input
+          id="modelo036"
+          type="checkbox"
+          checked={form.modelo036Verified}
+          onChange={(e) => setForm((p) => ({ ...p, modelo036Verified: e.target.checked }))}
+          disabled={readOnly}
+          className="h-4 w-4 rounded border-dark-border text-premium-gold focus:ring-premium-gold"
+        />
+        <label htmlFor="modelo036" className="text-sm text-text-primary">
+          Modelo 036 verificado
+        </label>
+      </div>
+
+      <div>
+        <div className="flex items-center gap-2">
+          <input
+            id="request-equivalence-surcharge"
+            type="checkbox"
+            checked={form.equivalenceSurcharge}
+            onChange={(e) => setForm((p) => ({ ...p, equivalenceSurcharge: e.target.checked }))}
+            disabled={readOnly}
+            aria-describedby="request-equivalence-surcharge-help"
+            className="h-4 w-4 rounded border-dark-border text-premium-gold focus:ring-premium-gold"
+          />
+          <label htmlFor="request-equivalence-surcharge" className="text-sm text-text-primary">
+            Cliente en Recargo de Equivalencia
+          </label>
+        </div>
+        <p id="request-equivalence-surcharge-help" className="mt-1 ml-6 text-xs text-text-secondary">
+          Aplica un 5,2% adicional sobre la base imponible en los pedidos nuevos y aparece como concepto propio en la factura.
+        </p>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <Field label="Tipo de actividad" required>
+          <select
+            value={form.activity}
+            onChange={(e) => setForm((p) => ({ ...p, activity: e.target.value as B2bActivity }))}
+            disabled={readOnly}
+            className={inputClass}
+          >
+            <option value="">— Selecciona —</option>
+            {ACTIVITY_OPTIONS.map((a) => (
+              <option key={a.value} value={a.value}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {form.activity === 'OTHER' && (
+          <Field label="Describe la actividad">
+            <input
+              type="text"
+              className={inputClass}
+              disabled={readOnly}
+              {...(bind('activityOther') as React.InputHTMLAttributes<HTMLInputElement>)}
+            />
+          </Field>
+        )}
+      </div>
+
+      <Field label="Dirección de envío" required>
+        <textarea
+          rows={2}
+          className={inputClass}
+          disabled={readOnly}
+          {...(bind('shippingAddress') as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+        />
+      </Field>
+
+      <Field label="Dirección de facturación (si es distinta)">
+        <textarea
+          rows={2}
+          className={inputClass}
+          disabled={readOnly}
+          {...(bind('billingAddress') as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+        />
+      </Field>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <Field label="Persona de contacto" required>
+          <input
+            type="text"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('contactName') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+        <Field label="DNI / NIE / Pasaporte">
+          <input
+            type="text"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('nationalId') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <Field label="Teléfono" required>
+          <input
+            type="tel"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('phone') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+        <Field label="Sitio web">
+          <input
+            type="url"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('website') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <Field label="Volumen mensual estimado">
+          <input
+            type="text"
+            className={inputClass}
+            disabled={readOnly}
+            {...(bind('estimatedVolume') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+        <Field label="Idiomas preferentes">
+          <input
+            type="text"
+            className={inputClass}
+            disabled={readOnly}
+            placeholder="Ej.: Japonés, Inglés"
+            {...(bind('preferredLanguages') as React.InputHTMLAttributes<HTMLInputElement>)}
+          />
+        </Field>
+      </div>
+
+      <Field label="Notas adicionales">
+        <textarea
+          rows={3}
+          className={inputClass}
+          disabled={readOnly}
+          {...(bind('notes') as React.TextareaHTMLAttributes<HTMLTextAreaElement>)}
+        />
+      </Field>
+    </>
+  );
+}
+
+function CustomerCreateModal({
+  onClose,
+  onCreated,
+  notify,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+  notify: (type: 'success' | 'error', message: string) => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [form, setForm] = useState<B2bClientForm>(EMPTY_B2B_CLIENT_FORM);
+  const [saving, setSaving] = useState(false);
+
+  const create = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/b2b/customers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...form, email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'No se pudo crear el cliente.');
+      if (data.emailSent) {
+        notify('success', 'Cliente creado. Se ha enviado el email de activación.');
+      } else {
+        notify('error', 'Cliente creado, pero no se pudo enviar el email. Reenvía el enlace desde la lista.');
+      }
+      onCreated();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Error al crear el cliente.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 px-4 py-8 animate-fadeIn"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div className="relative w-full max-w-3xl bg-dark-surface rounded-2xl shadow-2xl animate-slideUp">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-dark-border">
+          <div>
+            <h2 className="text-lg font-bold text-text-primary">Nuevo cliente B2B</h2>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Se creará el cliente en estado pendiente y se enviará el email de activación.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-text-muted hover:text-text-primary text-2xl leading-none"
+            aria-label="Cerrar"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="px-6 py-6 space-y-4">
+          <Field label="Email de acceso" required>
+            <input
+              type="email"
+              className={inputClass}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Field>
+
+          <B2bClientFormFields form={form} setForm={setForm} readOnly={saving} />
+        </div>
+
+        <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="px-4 py-2.5 rounded-lg border border-dark-border text-text-primary text-sm font-medium hover:bg-dark-surfaceHover disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={create}
+            disabled={saving}
+            className="px-4 py-2.5 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
+          >
+            {saving ? 'Creando…' : 'Crear cliente'}
           </button>
         </div>
       </div>

@@ -147,4 +147,64 @@ describe.skipIf(!enabled)('loyalty checkout payment integration', () => {
       mocks.tx = null;
     }
   });
+
+  it('supersedes an unanswered pending attempt on retry instead of blocking the cart', async () => {
+    const url = new URL(process.env.DATABASE_URL || '');
+    expect(['localhost', '127.0.0.1', '::1', '[::1]']).toContain(url.hostname);
+    const { db } = await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
+    const rollback = new Error('test rollback');
+    try {
+      await db.$transaction(async (tx) => {
+        mocks.tx = tx;
+        const id = randomUUID();
+        const user = await tx.user.create({ data: { email: `${id}@example.test` } });
+        mocks.userId = user.id;
+        const product = await tx.product.create({
+          data: { name: 'Producto de prueba', slug: id, description: 'Prueba', price: '121', stock: 5, visible: true },
+        });
+        await tx.loyaltyProgramConfig.update({ where: { id: 'default' }, data: { enabled: true } });
+        await applyManualAdjustment(tx, {
+          userId: user.id, adminActor: 'admin:test@example.test', points: '1000',
+          reason: 'Prueba', idempotencyKey: randomUUID(), now: new Date(),
+        });
+        const checkout = () => new NextRequest('http://localhost/api/payments/redsys/create', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            items: [{ id: product.id, name: product.name, price: 1, quantity: 1 }],
+            customerData: {
+              fullName: 'Prueba', email: user.email, phone: '123', shippingAddress: 'Prueba',
+              shippingPostalCode: '28001', shippingCity: 'Madrid', shippingLocality: 'Madrid', shippingProvince: 'Madrid',
+            },
+            groupedShipping: true, cartId: id, loyaltyPoints: '100', loyaltyExpectedTotal: '120.00',
+          }),
+        });
+        const firstResponse = await createPayment(checkout());
+        expect(firstResponse.status).toBe(200);
+        const first = await firstResponse.json();
+
+        mocks.redsysOrderId = '123456789013';
+        const retryResponse = await createPayment(checkout());
+        expect(retryResponse.status).toBe(200);
+        const retry = await retryResponse.json();
+
+        const superseded = await tx.order.findUniqueOrThrow({
+          where: { orderNumber: first.orderNumber }, include: { loyaltyRedemption: true },
+        });
+        expect(superseded.paymentStatus).toBe('PAYMENT_FAILED');
+        expect(superseded.loyaltyRedemption?.status).toBe('RELEASED');
+        const current = await tx.order.findUniqueOrThrow({
+          where: { orderNumber: retry.orderNumber }, include: { loyaltyRedemption: true },
+        });
+        expect(current.paymentStatus).toBe('PENDING_PAYMENT');
+        expect(current.loyaltyRedemption?.status).toBe('RESERVED');
+        throw rollback;
+      }, { timeout: 20_000 });
+      throw new Error('Test transaction did not roll back');
+    } catch (error) {
+      if (error !== rollback) throw error;
+    } finally {
+      mocks.tx = null;
+    }
+  });
 });

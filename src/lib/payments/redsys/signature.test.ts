@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import {
   toBase64,
   fromBase64,
@@ -6,6 +6,8 @@ import {
   verifySignature,
   deriveKey3Des,
 } from './signature';
+
+vi.mock('server-only', () => ({}));
 
 // 24-byte 3DES key (Base64, 32 chars, no padding) used across tests
 const TEST_SECRET = 'Mk9m98IfEblmPfrpsawt7BmxObt98Jev';

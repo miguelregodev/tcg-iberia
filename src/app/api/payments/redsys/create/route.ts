@@ -45,9 +45,6 @@ import {
   RedsysMerchantParameters,
 } from '@/lib/payments/redsys/types';
 
-/** Loyalty orders still awaiting a Redsys result after this long are treated as abandoned. */
-const LOYALTY_PENDING_TIMEOUT_MS = 60 * 60 * 1000;
-
 interface CheckoutItem {
   id: string;
   name: string;
@@ -204,28 +201,28 @@ export async function POST(request: NextRequest) {
       if (loyaltyEnabled && sessionUserId) {
         await lockAccount(tx, sessionUserId);
         if (cartId) {
-          const stale = await tx.order.findMany({
+          // A new attempt supersedes any earlier unpaid attempt for this cart, so the
+          // customer can retry immediately after a failed or abandoned Redsys payment.
+          const superseded = await tx.order.findMany({
             where: {
               cartId,
               paymentStatus: 'PENDING_PAYMENT',
-              createdAt: { lt: new Date(Date.now() - LOYALTY_PENDING_TIMEOUT_MS) },
               loyaltyPurchase: { userId: sessionUserId },
             },
             select: { id: true },
           });
-          for (const staleOrder of stale) {
+          for (const previousOrder of superseded) {
             await tx.order.update({
-              where: { id: staleOrder.id },
+              where: { id: previousOrder.id },
               data: { paymentStatus: 'PAYMENT_FAILED', status: 'FAILED' },
             });
-            await releaseRedemption(tx, staleOrder.id, new Date());
+            const hasRedemption = await tx.loyaltyRedemption.findUnique({
+              where: { orderId: previousOrder.id },
+              select: { id: true },
+            });
+            if (hasRedemption) await releaseRedemption(tx, previousOrder.id, new Date());
           }
         }
-        const pending = cartId && await tx.order.findFirst({
-          where: { cartId, paymentStatus: 'PENDING_PAYMENT', loyaltyPurchase: { userId: sessionUserId } },
-          select: { id: true },
-        });
-        if (pending) throw new LoyaltyOperationError('Este carrito tiene un pago pendiente de confirmación. Contacta con la tienda si no se resuelve.');
       }
       const linkedUserId = sessionUserId
         ?? (customerEmail
