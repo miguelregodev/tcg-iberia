@@ -1,0 +1,1 @@
+ALTER TABLE "Order" ADD COLUMN "stockReservedAt" TIMESTAMP(3);

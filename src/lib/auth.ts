@@ -7,6 +7,7 @@ import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
 import { B2B_SESSION_COOKIE } from '@/lib/b2b/session';
 import { hashToken } from '@/lib/b2b/tokens';
+import { isSessionRevokedByPasswordChange } from '@/lib/password-reset/session-guard';
 
 /**
  * Absolute lifetime of a user session, in seconds.
@@ -114,6 +115,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.fullName = (user as { name?: string | null }).name ?? null;
         token.absoluteExp =
           nowSeconds + SESSION_ABSOLUTE_LIFETIME_SECONDS;
+        token.authTime = Date.now();
       }
 
       // Hard-expire the session 24h after initial sign-in regardless of
@@ -125,6 +127,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         nowSeconds >= token.absoluteExp
       ) {
         return null;
+      }
+
+      // Reject sessions issued before the user's last password reset.
+      // Tokens minted before `authTime` existed derive it from absoluteExp.
+      // A failed lookup keeps the session (fail-open) so a transient DB
+      // error never logs every customer out.
+      if (!user && typeof token.id === 'string') {
+        const authTimeMs =
+          typeof token.authTime === 'number'
+            ? token.authTime
+            : (token.absoluteExp - SESSION_ABSOLUTE_LIFETIME_SECONDS) * 1000;
+        try {
+          if (await isSessionRevokedByPasswordChange(token.id, authTimeMs)) return null;
+        } catch (err) {
+          Sentry.captureException(err, { tags: { module: 'auth', action: 'session_revocation_check' } });
+        }
       }
 
       // Allow profile updates to be reflected in token immediately

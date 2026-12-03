@@ -41,6 +41,9 @@ interface SearchableSelectProps<T> {
   /** Keep the typed text after selecting (false = clear, e.g. to add several products). */
   keepQueryOnSelect?: boolean;
   maxVisible?: number;
+  /** When supplied, options are filtered by the caller instead of locally. */
+  onQueryChange?: (query: string) => void;
+  maxLength?: number;
 }
 
 export function normalizeSearch(text: string): string {
@@ -59,6 +62,8 @@ export function SearchableSelect<T>({
   emptyMessage = 'Sin resultados',
   keepQueryOnSelect = false,
   maxVisible = 100,
+  onQueryChange,
+  maxLength,
 }: SearchableSelectProps<T>) {
   const listId = useId();
   const [query, setQuery] = useState('');
@@ -73,9 +78,9 @@ export function SearchableSelect<T>({
 
   const { matches, total } = useMemo(() => {
     const tokens = normalizeSearch(query).split(/\s+/).filter(Boolean);
-    const all = tokens.length === 0 ? index : index.filter((e) => tokens.every((t) => e.haystack.includes(t)));
+    const all = onQueryChange || tokens.length === 0 ? index : index.filter((e) => tokens.every((t) => e.haystack.includes(t)));
     return { matches: all.slice(0, maxVisible).map((e) => e.option), total: all.length };
-  }, [index, query, maxVisible]);
+  }, [index, query, maxVisible, onQueryChange]);
 
   const scrollIntoView = (i: number) => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${i}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -95,7 +100,9 @@ export function SearchableSelect<T>({
   const choose = (option: SearchableOption<T> | undefined) => {
     if (!option || option.disabled) return;
     onSelect(option);
-    setQuery(keepQueryOnSelect ? option.label : '');
+    const nextQuery = keepQueryOnSelect ? option.label : '';
+    setQuery(nextQuery);
+    onQueryChange?.(nextQuery);
     setOpen(false);
   };
 
@@ -154,6 +161,7 @@ export function SearchableSelect<T>({
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
+          maxLength={maxLength}
           data-lpignore="true"
           data-1p-ignore="true"
           data-bwignore="true"
@@ -163,6 +171,7 @@ export function SearchableSelect<T>({
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
+            onQueryChange?.(e.target.value);
             setActive(0);
             setOpen(true);
           }}

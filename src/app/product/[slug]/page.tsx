@@ -6,6 +6,8 @@ import { ProductDetailClient } from '@/components/ProductDetailClient';
 import { Breadcrumbs, type BreadcrumbItem } from '@/components/Breadcrumbs';
 import { getCategoryForProductType } from '@/lib/products/categories';
 import { publicProductWithHitCardsSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { getProductPointsEstimate } from '@/lib/loyalty/product-points';
+import { captureServerError } from '@/lib/observability/sentry';
 
 export async function generateMetadata({
   params,
@@ -68,6 +70,19 @@ export default async function ProductDetail({
   }
 
   const serializedProduct = serializePublicProduct(product);
+  // Lowest-tier estimate only: this page is shared by every visitor, so the
+  // customer's own tier is resolved client-side through a private endpoint.
+  const loyaltyEstimate = await getProductPointsEstimate(
+    {
+      price: Number(serializedProduct.price),
+      liveOpeningPrice: serializedProduct.liveOpeningPrice != null ? Number(serializedProduct.liveOpeningPrice) : null,
+      discountPercentage: serializedProduct.discountPercentage != null ? Number(serializedProduct.discountPercentage) : null,
+    },
+    null,
+  ).catch((error) => {
+    captureServerError({ error, module: 'loyalty_product_points_default', productId: serializedProduct.id });
+    return null;
+  });
   const category = getCategoryForProductType(serializedProduct.type);
   const breadcrumbItems: BreadcrumbItem[] = [
     { label: 'Inicio', href: '/' },
@@ -79,7 +94,7 @@ export default async function ProductDetail({
     <>
       <Navigation />
       <Breadcrumbs items={breadcrumbItems} />
-      <ProductDetailClient product={serializedProduct} />
+      <ProductDetailClient product={serializedProduct} loyaltyEstimate={loyaltyEstimate} />
       <Footer />
     </>
   );

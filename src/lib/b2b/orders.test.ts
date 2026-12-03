@@ -27,6 +27,7 @@ import {
   cancelB2bOrder,
   createB2bOrder,
   getCustomerB2bOrder,
+  modifyB2bOrder,
   sendB2bShippingNotification,
   updateB2bFulfillment,
   updateB2bPaymentStatus,
@@ -186,6 +187,41 @@ describe('createB2bOrder', () => {
         rejectOnUnpricedLines: true,
       })
     ).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe('modifyB2bOrder', () => {
+  it('reprices lines from the current catalog and records ORDER_MODIFIED', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order());
+    mocks.db.product.findMany.mockResolvedValue([
+      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, visible: true },
+    ]);
+
+    await modifyB2bOrder({
+      orderId: 'o1',
+      actor: 'admin:x@y.z',
+      rawItems: [{ productId: 'p1', quantity: 2, discountPercent: 0 }],
+      rawShippingCost: 5,
+    });
+
+    const data = lastUpdate().data;
+    expect(data.items[0]).toMatchObject({ productId: 'p1', quantity: 2, unitPriceEur: 100, lineTotal: 200 });
+    expect(data).toMatchObject({ subtotal: 200, shippingCost: 5 });
+    expect(eventTypes()).toEqual(['ORDER_MODIFIED']);
+  });
+
+  it('rejects orders that are already shipped', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order({ fulfillmentStatus: 'SHIPPED' }));
+
+    await expect(
+      modifyB2bOrder({
+        orderId: 'o1',
+        actor: 'admin:x@y.z',
+        rawItems: [{ productId: 'p1', quantity: 1, discountPercent: 0 }],
+        rawShippingCost: 0,
+      })
+    ).rejects.toThrow();
+    expect(mocks.db.b2bOrder.updateMany).not.toHaveBeenCalled();
   });
 });
 

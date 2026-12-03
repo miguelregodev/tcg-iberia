@@ -6,6 +6,7 @@
  *   lifecycle   (status)            PENDING → ACCEPTED | REJECTED | CANCELLED
  *   payment     (paymentStatus)     PENDING ⇄ PAID → REFUNDED ; PENDING ⇄ CANCELLED
  *   fulfillment (fulfillmentStatus) PENDING ⇄ PROCESSING → SHIPPED → DELIVERED → RETURNED
+ *   (DELIVERED may also be reached directly from PENDING or PROCESSING)
  *   documents   (B2bDocument rows)  see getDocumentEligibility()
  *
  * Cross-dimension rules are deliberately minimal:
@@ -70,6 +71,7 @@ export const B2B_DOCUMENT_STATUS_LABEL: Record<B2bDocumentStatusValue, string> =
   GENERATING: 'Generando',
   ISSUED: 'Emitido',
   FAILED: 'Error de generación',
+  SUPERSEDED: 'Sustituido',
 };
 
 /** Documents with legal/fiscal value. Proformas and quotations are preliminary. */
@@ -140,8 +142,8 @@ export function allowedPaymentTargets(order: B2bOrderState): B2bPaymentStatusVal
 // ── Fulfillment ─────────────────────────────────────────────────────────────
 
 const FULFILLMENT_TRANSITIONS: Record<B2bFulfillmentStatusValue, readonly B2bFulfillmentStatusValue[]> = {
-  PENDING: ['PROCESSING', 'SHIPPED'],
-  PROCESSING: ['PENDING', 'SHIPPED'],
+  PENDING: ['PROCESSING', 'SHIPPED', 'DELIVERED'],
+  PROCESSING: ['PENDING', 'SHIPPED', 'DELIVERED'],
   SHIPPED: ['DELIVERED', 'RETURNED'],
   DELIVERED: ['RETURNED'],
   RETURNED: [],
@@ -161,7 +163,7 @@ export function canChangeFulfillment(
       `No se puede pasar de "${B2B_FULFILLMENT_STATUS_LABEL[order.fulfillmentStatus]}" a "${B2B_FULFILLMENT_STATUS_LABEL[to]}".`
     );
   }
-  if ((to === 'PROCESSING' || to === 'SHIPPED') && order.status !== 'ACCEPTED') {
+  if ((to === 'PROCESSING' || to === 'SHIPPED' || to === 'DELIVERED') && order.status !== 'ACCEPTED') {
     return fail('Solo los pedidos confirmados pueden prepararse o enviarse.');
   }
   return ok;
@@ -187,6 +189,30 @@ export function isRectified(doc: DocumentState, all: readonly DocumentState[]): 
   return all.some((d) => d.type === 'CORRECTIVE_INVOICE' && d.correctsDocumentId === doc.id);
 }
 
+/**
+ * Admin edits (lines / shipping) are allowed while the order is still open and
+ * no invoice exists or is being issued. A modified order must have its
+ * proforma and quotation re-issued (they are superseded, never edited).
+ */
+export function canModifyOrder(order: B2bOrderState, documents: readonly DocumentState[]): RuleResult {
+  if (order.status !== 'PENDING' && order.status !== 'ACCEPTED') {
+    return fail('Solo se pueden modificar pedidos pendientes o confirmados.');
+  }
+  if (order.paymentStatus !== 'PENDING') {
+    return fail('El pedido ya está pagado o cerrado en cobros: no puede modificarse.');
+  }
+  if (order.fulfillmentStatus !== 'PENDING' && order.fulfillmentStatus !== 'PROCESSING') {
+    return fail('El pedido ya está enviado o cerrado: no puede modificarse.');
+  }
+  if (documents.some((d) => d.type === 'INVOICE' && d.status !== 'SUPERSEDED' && !isRectified(d, documents))) {
+    return fail('El pedido ya tiene una factura: no puede modificarse. Emite una factura rectificativa.');
+  }
+  if (documents.some((d) => (d.type === 'PROFORMA' || d.type === 'QUOTATION') && d.status === 'GENERATING')) {
+    return fail('Hay un documento generándose: espera a que termine antes de modificar el pedido.');
+  }
+  return ok;
+}
+
 export function getDocumentEligibility(
   order: B2bOrderState,
   documents: readonly DocumentState[],
@@ -194,7 +220,9 @@ export function getDocumentEligibility(
   correctsDocumentId?: string | null
 ): RuleResult {
   const activeOf = (t: B2bDocumentTypeValue) =>
-    documents.filter((d) => d.type === t && !(t === 'INVOICE' && isRectified(d, documents)));
+    documents.filter(
+      (d) => d.type === t && d.status !== 'SUPERSEDED' && !(t === 'INVOICE' && isRectified(d, documents))
+    );
   const activeInvoice = activeOf('INVOICE')[0];
 
   const pendingRetry = (doc: DocumentState | undefined) =>

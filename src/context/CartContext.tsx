@@ -40,14 +40,39 @@ export interface CartPricingUpdate {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 const CART_STORAGE_KEY = 'tcg-iberia-cart';
 const CART_ID_STORAGE_KEY = 'tcg-iberia-cart-id';
+const PENDING_CHECKOUT_STORAGE_KEY = 'tcg-iberia-pending-checkout';
 // Matches the per-line cap enforced by POST /api/b2b/orders.
 const B2B_MAX_QTY_PER_LINE = 999;
+
+interface PendingCheckout {
+  orderNumber: string;
+  cartId: string;
+}
 
 function generateCartId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
   return `cart_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
+
+/** Records the order created right before the Redsys redirect so the cart can be reconciled later. */
+export function rememberPendingCheckout(orderNumber: string, cartId: string): void {
+  try {
+    const pending: PendingCheckout = { orderNumber, cartId };
+    localStorage.setItem(PENDING_CHECKOUT_STORAGE_KEY, JSON.stringify(pending));
+  } catch (err) {
+    console.error('Failed to save pending checkout to localStorage:', err);
+  }
+}
+
+function readPendingCheckout(): PendingCheckout | null {
+  try {
+    const raw = localStorage.getItem(PENDING_CHECKOUT_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as PendingCheckout) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Sellado and Apertura en Directo (`_live` suffix) are separate cart lines but
@@ -243,6 +268,41 @@ export function CartProvider({ children }: { children: ReactNode }) {
       console.error('Failed to reset cart id in localStorage:', err);
     }
   }, []);
+
+  // Payments can be confirmed after the customer has left the success page, so the cart is
+  // reconciled on the next load. The cart is cleared only if it still holds the cart id that was paid.
+  useEffect(() => {
+    if (!isHydrated) return;
+    const pending = readPendingCheckout();
+    if (!pending) return;
+
+    const controller = new AbortController();
+    const reconcile = async () => {
+      try {
+        const response = await fetch(
+          `/api/orders/get-by-order-number?orderNumber=${encodeURIComponent(pending.orderNumber)}`,
+          { signal: controller.signal }
+        );
+        if (response.status === 404) {
+          localStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY);
+          return;
+        }
+        if (!response.ok) return;
+
+        const data = (await response.json()) as { paymentStatus: string };
+        if (data.paymentStatus === 'PENDING_PAYMENT') return;
+
+        localStorage.removeItem(PENDING_CHECKOUT_STORAGE_KEY);
+        if (data.paymentStatus === 'PAID' && localStorage.getItem(CART_ID_STORAGE_KEY) === pending.cartId) {
+          clearCart();
+        }
+      } catch {
+        // Network errors or aborts leave the marker in place so the next load retries.
+      }
+    };
+    void reconcile();
+    return () => controller.abort();
+  }, [isHydrated, clearCart]);
 
   const value: CartContextType = {
     items,

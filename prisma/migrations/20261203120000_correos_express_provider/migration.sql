@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "ShippingProvider" ADD VALUE IF NOT EXISTS 'CORREOS_EXPRESS';

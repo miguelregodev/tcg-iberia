@@ -13,9 +13,11 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { useB2BSession } from '@/context/B2BSessionContext';
+import { PASSWORD_RESET_REQUEST_PATH } from '@/lib/password-reset/constants';
 
 type Mode = 'login' | 'request';
 
@@ -24,12 +26,14 @@ interface Props {
   onClose: () => void;
   /** Optional starting mode. Defaults to 'login'. */
   initialMode?: Mode;
+  /** Optional success message shown in login mode (e.g. after a password reset). */
+  notice?: string | null;
 }
 
 const inputClass =
   'w-full bg-dark-bgSecondary border border-dark-border rounded-lg px-3.5 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-premium-gold focus:border-premium-gold transition-colors disabled:opacity-50';
 
-export function B2BModal({ isOpen, onClose, initialMode = 'login' }: Props) {
+export function B2BModal({ isOpen, onClose, initialMode = 'login', notice }: Props) {
   const router = useRouter();
   const { refresh } = useB2BSession();
   const { data: customerSession } = useSession();
@@ -179,6 +183,15 @@ export function B2BModal({ isOpen, onClose, initialMode = 'login' }: Props) {
           </p>
         </div>
 
+        {notice && mode === 'login' && !error && !hasCustomerSession && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 px-4 py-3 bg-success-bg border border-success/30 text-success rounded-lg text-sm"
+          >
+            {notice}
+          </div>
+        )}
         {error && (
           <div className="mb-4 px-4 py-3 bg-danger-bg border border-danger/30 text-danger rounded-lg text-sm">
             {error}
@@ -242,6 +255,15 @@ export function B2BModal({ isOpen, onClose, initialMode = 'login' }: Props) {
                 className={inputClass}
                 placeholder="••••••••"
               />
+              <div className="mt-2 text-right">
+                <Link
+                  href={`${PASSWORD_RESET_REQUEST_PATH}?origen=b2b`}
+                  onClick={onClose}
+                  className="text-sm text-premium-gold hover:text-premium-gold_dark font-medium focus:outline-none focus-visible:underline"
+                >
+                  He olvidado la contraseña
+                </Link>
+              </div>
             </div>
             <button
               type="submit"

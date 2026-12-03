@@ -41,6 +41,7 @@ import {
   buildDocumentStorageKey,
   describeGenerationError,
   issueB2bDocument,
+  resendB2bOrderDocuments,
   retryB2bDocument,
   sanitizeTaxId,
 } from './documents';
@@ -336,6 +337,83 @@ describe('issueB2bDocument', () => {
       expect.objectContaining({ data: expect.objectContaining({ type: 'DOCUMENT_GENERATION_FAILED' }) })
     );
     expect(mocks.captureException).toHaveBeenCalled();
+  });
+});
+
+describe('resendB2bOrderDocuments', () => {
+  const oldProforma = {
+    id: 'old-pro',
+    type: 'PROFORMA',
+    status: 'ISSUED',
+    number: 'PRO-2026-000001',
+    uniquenessKey: 'order-1:PROFORMA',
+    correctsDocumentId: null,
+  };
+
+  beforeEach(() => {
+    mocks.db.sequence.upsert.mockResolvedValue({ value: 9 });
+    mocks.db.b2bDocument.findUnique.mockResolvedValue(null);
+  });
+
+  it('supersedes the active proforma and quotation, then issues fresh ones', async () => {
+    const oldQuotation = { ...oldProforma, id: 'old-quo', type: 'QUOTATION', number: 'PRES-2026-000001', uniquenessKey: 'order-1:QUOTATION' };
+    const superseded = [
+      { ...oldProforma, status: 'SUPERSEDED', uniquenessKey: null },
+      { ...oldQuotation, status: 'SUPERSEDED', uniquenessKey: null },
+    ];
+    mocks.db.b2bOrder.findUnique
+      .mockResolvedValueOnce(makeOrder({ documents: [oldProforma, oldQuotation] }))
+      .mockResolvedValue(makeOrder({ documents: superseded }));
+
+    const results = await resendB2bOrderDocuments({
+      orderId: 'order-1',
+      actor: 'admin:a@b.c',
+      orderUrl: 'https://example.test/order',
+      notifyCustomer: false,
+    });
+
+    expect(mocks.db.b2bDocument.update).toHaveBeenCalledWith({
+      where: { id: 'old-pro' },
+      data: { status: 'SUPERSEDED', uniquenessKey: null },
+    });
+    expect(mocks.db.b2bOrderEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ type: 'DOCUMENT_SUPERSEDED' }) })
+    );
+    const issued = mocks.db.b2bDocument.create.mock.calls.map((c) => c[0].data.type);
+    expect(issued).toEqual(['PROFORMA', 'QUOTATION']);
+    expect(results).toEqual([
+      expect.objectContaining({ type: 'PROFORMA', issued: true, emailed: false, error: null }),
+      expect.objectContaining({ type: 'QUOTATION', issued: true, emailed: false, error: null }),
+    ]);
+    expect(mocks.sendDocEmail).not.toHaveBeenCalled();
+  });
+
+  it('reports an email failure for a document without failing the other one', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(makeOrder({ documents: [] }));
+    mocks.db.b2bDocument.findFirst.mockResolvedValue({
+      id: 'doc-1',
+      orderId: 'order-1',
+      type: 'PROFORMA',
+      status: 'ISSUED',
+      number: 'PRO-2026-000009',
+      total: 229.9,
+      order: { orderNumber: 'PED-2026-000001', customer },
+    });
+    mocks.sendDocEmail.mockRejectedValueOnce(new Error('smtp down')).mockResolvedValueOnce({ sent: true });
+
+    const results = await resendB2bOrderDocuments({
+      orderId: 'order-1',
+      actor: 'admin:a@b.c',
+      orderUrl: 'https://example.test/order',
+      notifyCustomer: true,
+    });
+
+    expect(results.map((r) => [r.type, r.issued])).toEqual([
+      ['PROFORMA', true],
+      ['QUOTATION', true],
+    ]);
+    expect(results[0].emailed).toBe(false);
+    expect(results[1].emailed).toBe(true);
   });
 });
 

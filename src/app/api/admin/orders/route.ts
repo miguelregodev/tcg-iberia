@@ -8,7 +8,7 @@ import { isAdminAuthenticated } from '@/lib/admin-auth';
 const VALID_ORDER_STATUS = ['PROCESSING', 'SHIPPED', 'COMPLETED', 'FAILED', 'CANCELLED', 'DEVUELTO'] as const;
 type OrderStatus = (typeof VALID_ORDER_STATUS)[number];
 
-const VALID_SHIPPING_PROVIDERS = ['CORREOS', 'MRW', 'SEUR', 'CTT_EXPRESS'] as const;
+const VALID_SHIPPING_PROVIDERS = ['CORREOS', 'CORREOS_EXPRESS', 'MRW', 'SEUR', 'CTT_EXPRESS'] as const;
 type ShippingProviderType = (typeof VALID_SHIPPING_PROVIDERS)[number];
 
 function isAuthenticated(request: NextRequest): boolean {
@@ -33,7 +33,32 @@ export async function GET(request: NextRequest) {
 
     const conditions: any[] = [];
     if (search) {
-      conditions.push({ orderNumber: { contains: search, mode: 'insensitive' as const } });
+      const likePattern = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const productOrders = await db.$queryRaw<{ id: string }[]>`
+        SELECT o."id" FROM "Order" o
+        WHERE CASE WHEN jsonb_typeof(o."items") = 'array'
+          THEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(o."items") AS item
+            WHERE item->>'name' ILIKE ${likePattern}
+          )
+          ELSE false END
+      `;
+      conditions.push({
+        OR: [
+          { orderNumber: { contains: search, mode: 'insensitive' as const } },
+          { fullName: { contains: search, mode: 'insensitive' as const } },
+          { email: { contains: search, mode: 'insensitive' as const } },
+          {
+            user: {
+              OR: [
+                { fullName: { contains: search, mode: 'insensitive' as const } },
+                { email: { contains: search, mode: 'insensitive' as const } },
+              ],
+            },
+          },
+          { id: { in: productOrders.map((o) => o.id) } },
+        ],
+      });
     }
     if (statusFilter && VALID_ORDER_STATUS.includes(statusFilter as OrderStatus)) {
       conditions.push({ status: statusFilter as OrderStatus });
@@ -200,11 +225,18 @@ export async function PATCH(request: NextRequest) {
         shippingProvider: true,
         shipmentId: true,
         shipment: { select: { paymentStatus: true } },
+        loyaltyPurchase: { select: { id: true } },
       },
     });
 
     if (!currentOrder) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+    if (currentOrder.loyaltyPurchase && ['CANCELLED', 'FAILED', 'DEVUELTO'].includes(status)) {
+      return NextResponse.json(
+        { error: 'Este pedido tiene fidelización. La cancelación o devolución requiere conciliación de puntos, todavía no disponible.' },
+        { status: 409 },
+      );
     }
 
     // Check if we're transitioning from PROCESSING to SHIPPED (to send email)

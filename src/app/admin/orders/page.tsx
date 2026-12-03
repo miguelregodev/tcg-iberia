@@ -8,7 +8,7 @@ import { ORDER_ITEM_VARIANT_LABEL, getOrderItemVariant } from '@/lib/orders/item
 
 type OrderStatus = 'PROCESSING' | 'SHIPPED' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'DEVUELTO';
 type PaymentStatus = 'PENDING_PAYMENT' | 'PAID' | 'PAYMENT_FAILED' | 'CANCELLED';
-type ShippingProvider = 'CORREOS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
+type ShippingProvider = 'CORREOS' | 'CORREOS_EXPRESS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
 
 interface OrderItem {
   id?: string;
@@ -318,17 +318,20 @@ export default function AdminOrdersPage() {
             </div>
 
             <div className="flex items-center gap-3 text-sm">
+              <Link href="/admin/orders/new" className="rounded-lg bg-premium-gold px-4 py-2 font-semibold text-black focus:outline-none focus:ring-2 focus:ring-premium-gold">
+                Nuevo pedido
+              </Link>
               <label htmlFor="orderSearch" className="sr-only">
-                Buscar por número de pedido
+                Buscar por número de pedido, cliente, email o producto
               </label>
               <input
                 id="orderSearch"
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Buscar por nº de pedido..."
-                aria-label="Buscar por número de pedido"
-                className="border border-dark-border rounded-lg px-3 py-2 bg-dark-surface text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-premium-gold w-56"
+                placeholder="Pedido, cliente, email o producto..."
+                aria-label="Buscar por número de pedido, cliente, email o producto"
+                className="border border-dark-border rounded-lg px-3 py-2 bg-dark-surface text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-premium-gold w-72"
               />
               <label htmlFor="filterStatus" className="text-text-secondary font-medium">
                 Estado:
@@ -409,6 +412,7 @@ export default function AdminOrdersPage() {
                     >
                       <option value="">Seleccionar transportista...</option>
                       <option value="CORREOS">Correos</option>
+                      <option value="CORREOS_EXPRESS">Correos Express</option>
                       <option value="MRW">MRW</option>
                       <option value="SEUR">SEUR</option>
                       <option value="CTT_EXPRESS">CTT Express</option>

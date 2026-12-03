@@ -1,18 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import * as Sentry from '@sentry/nextjs';
 import { trackEvent } from '@/lib/analytics/events';
 import { useB2BSession } from '@/context/B2BSessionContext';
+import { PASSWORD_RESET_REQUEST_PATH } from '@/lib/password-reset/constants';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  /** Optional success message shown above the form (e.g. after a password reset). */
+  notice?: string | null;
 }
 
-export function LoginModal({ isOpen, onClose }: Props) {
+export function LoginModal({ isOpen, onClose, notice }: Props) {
   const router = useRouter();
   const overlayRef = useRef<HTMLDivElement>(null);
   const { isB2B, customer: b2bCustomer, logout: logoutB2B } = useB2BSession();
@@ -144,6 +148,15 @@ export function LoginModal({ isOpen, onClose }: Props) {
           </div>
         ) : (
           <>
+            {notice && !error && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-4 px-4 py-3 bg-success-bg border border-success/30 text-success rounded-lg text-sm"
+              >
+                {notice}
+              </div>
+            )}
             {error && (
               <div className="mb-4 px-4 py-3 bg-danger-bg border border-danger/30 text-danger rounded-lg text-sm">
                 {error}
@@ -183,6 +196,15 @@ export function LoginModal({ isOpen, onClose }: Props) {
               disabled={loading}
               required
             />
+            <div className="mt-2 text-right">
+              <Link
+                href={PASSWORD_RESET_REQUEST_PATH}
+                onClick={onClose}
+                className="text-sm text-premium-gold hover:text-premium-gold_dark font-medium focus:outline-none focus-visible:underline"
+              >
+                He olvidado la contraseña
+              </Link>
+            </div>
           </div>
 
           <button

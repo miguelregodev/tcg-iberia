@@ -32,6 +32,7 @@ export interface OrderEmailPayload {
   items: OrderEmailItem[];
   paymentStatus: string; // 'paid' | 'unpaid' | 'no_payment_required' (Stripe values)
   shippingCost?: number; // Calculated shipping cost; if not provided, will be computed
+  loyaltyDiscount?: number;
   /** "Agrupar Envío" orders defer shipment (and its fee) until the customer requests it. Defaults to IMMEDIATE. */
   shippingMode?: 'IMMEDIATE' | 'GROUPED';
   shipping?: {
@@ -308,6 +309,7 @@ function totalBreakdownHtml(
   shippingCost: number,
   total: number,
   shippingLabel?: string,
+  loyaltyDiscount?: number,
 ): string {
   const shippingDisplay = shippingLabel ?? (shippingCost === 0 ? 'Gratis' : formatCurrency(shippingCost));
   return `
@@ -316,6 +318,10 @@ function totalBreakdownHtml(
         <td style="padding:8px 0;font-family:${FONT_STACK};font-size:13px;color:${BRAND.textMuted};">Subtotal</td>
         <td align="right" style="padding:8px 0;font-family:${FONT_STACK};font-size:13px;color:${BRAND.text};font-weight:500;">${formatCurrency(subtotal)}</td>
       </tr>
+      ${loyaltyDiscount ? `<tr>
+        <td style="padding:8px 0;font-family:${FONT_STACK};font-size:13px;color:${BRAND.textMuted};">Descuento de puntos</td>
+        <td align="right" style="padding:8px 0;font-family:${FONT_STACK};font-size:13px;color:${BRAND.text};">-${formatCurrency(loyaltyDiscount)}</td>
+      </tr>` : ''}
       <tr>
         <td style="padding:8px 0;font-family:${FONT_STACK};font-size:13px;color:${BRAND.textMuted};">Env&iacute;o</td>
         <td align="right" style="padding:8px 0;font-family:${FONT_STACK};font-size:13px;color:${BRAND.text};font-weight:500;">${shippingDisplay}</td>
@@ -396,7 +402,7 @@ function buildCustomerHtml(payload: OrderEmailPayload): string {
         <!-- Items header -->
         <div style="font-family:${FONT_STACK};font-size:13px;letter-spacing:0.1em;color:${BRAND.textMuted};text-transform:uppercase;font-weight:600;margin:0 0 4px 0;">Resumen del pedido</div>
         ${itemsTableHtml(payload.items)}
-        ${totalBreakdownHtml(subtotal, shippingCost, payload.totalAmount, shippingLabelFor(payload))}
+        ${totalBreakdownHtml(subtotal, shippingCost, payload.totalAmount, shippingLabelFor(payload), payload.loyaltyDiscount)}
 
         <p style="margin:32px 0 0 0;font-family:${FONT_STACK};font-size:14px;line-height:1.6;color:${BRAND.textMuted};">
           ${isGrouped(payload) ? 'Te avisaremos cuando solicites y salga tu env&iacute;o.' : 'Te enviaremos otro correo en cuanto tu pedido salga de nuestro almac&eacute;n.'} Si tienes cualquier duda, escr&iacute;benos a
@@ -478,7 +484,7 @@ function buildAdminHtml(payload: OrderEmailPayload): string {
 
         <div style="font-family:${FONT_STACK};font-size:13px;letter-spacing:0.1em;color:${BRAND.textMuted};text-transform:uppercase;font-weight:600;margin:0 0 4px 0;">Art&iacute;culos</div>
         ${itemsTableHtml(payload.items)}
-        ${totalBreakdownHtml(subtotal, shippingCost, payload.totalAmount, shippingLabelFor(payload))}
+        ${totalBreakdownHtml(subtotal, shippingCost, payload.totalAmount, shippingLabelFor(payload), payload.loyaltyDiscount)}
       </td>
     </tr>
   `;
@@ -509,6 +515,7 @@ function buildCustomerText(payload: OrderEmailPayload): string {
     ...lines,
     '',
     `Subtotal: ${formatCurrency(subtotal)}`,
+    ...(payload.loyaltyDiscount ? [`Descuento de puntos: -${formatCurrency(payload.loyaltyDiscount)}`] : []),
     `Envio:    ${shippingDisplay}`,
     `Total:    ${formatCurrency(payload.totalAmount)}`,
     '',
@@ -538,6 +545,7 @@ function buildAdminText(payload: OrderEmailPayload): string {
     ...lines,
     '',
     `Subtotal: ${formatCurrency(subtotal)}`,
+    ...(payload.loyaltyDiscount ? [`Descuento de puntos: -${formatCurrency(payload.loyaltyDiscount)}`] : []),
     `Envio:    ${shippingDisplay}`,
     `Total:    ${formatCurrency(payload.totalAmount)}`,
   ].join('\n');
@@ -1342,4 +1350,94 @@ export async function sendShippingNotificationEmail(payload: ShippingNotificatio
       `Error: ${String(error)}`
     );
   }
+}
+
+// --- Password reset email ---
+
+export interface PasswordResetEmailPayload {
+  to: string;
+  /** Full reset URL. Contains the raw token — never log it. */
+  resetUrl: string;
+  expiresInMinutes: number;
+  accountType: 'CUSTOMER' | 'B2B';
+  name?: string | null;
+}
+
+export function buildPasswordResetEmail(payload: PasswordResetEmailPayload): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const subject = 'Restablece tu contraseña - TCG Iberia';
+  const accountLabel = payload.accountType === 'B2B' ? 'tu cuenta profesional (B2B)' : 'tu cuenta';
+  const greeting = payload.name ? `Hola ${payload.name},` : 'Hola,';
+  const url = escapeHtml(payload.resetUrl);
+
+  const content = `
+    <tr>
+      <td style="padding:32px;">
+        <p style="font-family:${FONT_STACK};font-size:15px;margin:0 0 16px 0;color:${BRAND.text};line-height:1.6;">${escapeHtml(greeting)}</p>
+        <p style="font-family:${FONT_STACK};font-size:15px;margin:0 0 24px 0;color:${BRAND.text};line-height:1.6;">
+          Hemos recibido una solicitud para restablecer la contrase&ntilde;a de ${escapeHtml(accountLabel)} en TCG Iberia.
+          Pulsa el bot&oacute;n para elegir una nueva contrase&ntilde;a.
+        </p>
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
+          <tr>
+            <td style="border-radius:8px;background:${BRAND.primary};">
+              <a href="${url}" style="display:inline-block;padding:14px 32px;font-family:${FONT_STACK};font-size:15px;font-weight:700;color:${BRAND.white};text-decoration:none;border-radius:8px;">Restablecer contrase&ntilde;a</a>
+            </td>
+          </tr>
+        </table>
+        <p style="font-family:${FONT_STACK};font-size:13px;margin:0 0 8px 0;color:${BRAND.textMuted};line-height:1.6;">
+          Si el bot&oacute;n no funciona, copia y pega este enlace en tu navegador:
+        </p>
+        <p style="font-family:${FONT_STACK};font-size:13px;margin:0 0 24px 0;word-break:break-all;line-height:1.6;">
+          <a href="${url}" style="color:${BRAND.primary};text-decoration:underline;">${url}</a>
+        </p>
+        <div style="padding:16px;background:${BRAND.primaryLight};border-left:4px solid ${BRAND.primary};border-radius:8px;margin:0 0 24px 0;">
+          <p style="font-family:${FONT_STACK};font-size:13px;margin:0;color:${BRAND.text};line-height:1.6;">
+            Por seguridad, este enlace caduca en <strong>${payload.expiresInMinutes} minutos</strong> y solo puede utilizarse una vez.
+          </p>
+        </div>
+        <p style="font-family:${FONT_STACK};font-size:13px;margin:0 0 16px 0;color:${BRAND.textMuted};line-height:1.6;">
+          Si no has solicitado restablecer tu contrase&ntilde;a, puedes ignorar este correo con total tranquilidad: tu contrase&ntilde;a actual no cambiar&aacute;.
+        </p>
+        <p style="font-family:${FONT_STACK};font-size:13px;margin:0;color:${BRAND.textMuted};">El equipo de TCG Iberia</p>
+      </td>
+    </tr>
+  `;
+
+  const text = [
+    greeting,
+    '',
+    `Hemos recibido una solicitud para restablecer la contraseña de ${accountLabel} en TCG Iberia.`,
+    'Abre el siguiente enlace para elegir una nueva contraseña:',
+    '',
+    payload.resetUrl,
+    '',
+    `Por seguridad, este enlace caduca en ${payload.expiresInMinutes} minutos y solo puede utilizarse una vez.`,
+    '',
+    'Si no has solicitado restablecer tu contraseña, puedes ignorar este correo con total tranquilidad: tu contraseña actual no cambiará.',
+    '',
+    'El equipo de TCG Iberia',
+  ].join('\n');
+
+  return { subject, html: htmlShell('Restablecer contraseña', content), text };
+}
+
+/** Throws on failure so the caller can report it. Never logs the reset URL. */
+export async function sendPasswordResetEmail(payload: PasswordResetEmailPayload): Promise<void> {
+  const transporter = getTransporter();
+  if (!transporter) {
+    throw new Error('SMTP not configured; password reset email not sent.');
+  }
+
+  const { subject, html, text } = buildPasswordResetEmail(payload);
+  await transporter.sendMail({
+    from: getFromAddress('TCG Iberia <noreply@tcgiberia.com>'),
+    to: payload.to,
+    subject,
+    html,
+    text,
+  });
 }

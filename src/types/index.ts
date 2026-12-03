@@ -140,8 +140,8 @@ export type B2bFulfillmentStatusValue =
   | 'CANCELLED';
 export type B2bOrderSourceValue = 'CUSTOMER' | 'ADMIN';
 export type B2bDocumentTypeValue = 'INVOICE' | 'PROFORMA' | 'QUOTATION' | 'CORRECTIVE_INVOICE';
-export type B2bDocumentStatusValue = 'GENERATING' | 'ISSUED' | 'FAILED';
-export type B2bShippingProviderValue = 'CORREOS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
+export type B2bDocumentStatusValue = 'GENERATING' | 'ISSUED' | 'FAILED' | 'SUPERSEDED';
+export type B2bShippingProviderValue = 'CORREOS' | 'CORREOS_EXPRESS' | 'MRW' | 'SEUR' | 'CTT_EXPRESS';
 
 /**
  * Immutable order line snapshot persisted in `B2bOrder.items`.
