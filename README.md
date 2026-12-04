@@ -75,6 +75,83 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### B2B Email Campaigns
+
+Open **B2B > Campañas B2B** to select subscribed customers, compose a message
+with paragraphs/bold/links, feature catalog products, preview and confirm sending.
+The optional Excel attachment contains every visible catalog product with a positive
+B2B price (the same products B2B customers can order). Its only columns are Product, Language and
+B2B Price (excl. VAT). Prices reuse `b2bNetPrice(b2bPrice)`; accessories have language
+`N/A`. The workbook is generated in memory at dispatch time, never stored.
+
+**Setup**
+
+1. Install dependencies (`exceljs` and `xss`, both with TypeScript types) and
+   apply the included migration with `npm run prisma:migrate`.
+   ExcelJS's UUID dependency is overridden to the compatible patched 11.1.1 release.
+   It enables RLS on the new server-only tables so the Supabase public Data API
+   cannot read them. The Prisma connection
+   must use the existing server database owner/service role (not anon/authenticated).
+2. Keep the existing `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and
+   `SMTP_FROM`. Set `NEXT_PUBLIC_APP_URL` to the canonical public **HTTPS** origin.
+   Local development previews use the current request origin, including its port;
+   actual email sending still requires public HTTPS URLs.
+3. Campaigns do not need a Vercel cron or `CRON_SECRET`. Keep the B2B admin page
+   open until sending finishes; you can switch between its tabs. If you leave or
+   close the page, reopen **Campañas B2B**, choose a campaign under **Campañas
+   pendientes**, and click **Continuar envío**. Only that campaign is resumed.
+4. Match your SMTP quota using `B2B_CAMPAIGN_INTERVAL_MS` (default 1000, range
+   1000–3600000). A global database lease serializes commercial batches; the
+   cooldown persists across invocations. Each invocation handles up to five
+   recipients and stops starting new recipients after 35 seconds. Provider daily
+   limits still apply.
+5. Configure the provider's domain authentication (SPF/DKIM/DMARC); DKIM must cover
+   `List-Unsubscribe` and `List-Unsubscribe-Post` for RFC 8058 recognition.
+
+**Consent and opt-out**
+
+All existing and new customers default to **not subscribed**: an active B2B account
+or prior purchase is not treated as consent. In the customer editor administrators
+can inspect preferences/history and record a change. Activation/reactivation requires
+explicit consent, a reason/reference to its evidence and confirmation; actor, source
+and timestamp are audited, and historical unsubscriptions are preserved. The admin
+login is shared: the actor is the configured `ADMIN_EMAIL`, not a per-person identity.
+The business must validate consent evidence and retention/legal requirements.
+
+Only active, valid-email B2B accounts with marketing enabled are selectable.
+Eligibility is enforced server-side again at creation and immediately before every
+individual dispatch, including retries. The campaign interface cannot override a
+subscription preference. Transactional order, invoice, payment and account emails
+continue independently of this setting.
+
+Every commercial email includes a unique public `/b2b/baja?token=...` opt-out link
+and RFC 8058 headers. Tokens contain no customer identifiers, are random 256-bit
+values and are stored only as SHA-256 hashes. They do not expire by default,
+remain usable for disabled accounts and repeated opt-outs are idempotent.
+GET displays a confirmation button without changing the preference, avoiding
+accidental opt-outs by link scanners. Submitting the form records an email-link
+opt-out; RFC 8058 POST still unsubscribes in one click and records the email-client
+source.
+The landing page is no-store/noindex/no-referrer. Customer deletion is restricted
+while audit, opt-out token or campaign records reference the account; disabling
+the account preserves its opt-out links and business history.
+
+**Delivery and recovery**
+
+Campaign history stores the initiator/date and recipient outcomes, without copying
+customer profiles or retaining spreadsheets. Mail is individual, never CC/BCC.
+`ACCEPTED` means accepted by SMTP, **not confirmed delivered**; the current SMTP
+integration has no delivery webhook. Known SMTP rejections can be explicitly retried.
+Ambiguous/time-out/interrupted attempts become `UNKNOWN`, are never automatically
+resent, and must be reconciled with provider logs. Accepted recipients cannot be
+resent by retrying the same campaign. Campaign creation uses an idempotency key.
+
+HTML is allowlist-sanitized and previewed through the same renderer in a sandboxed
+iframe; preview sends nothing. Email uses inline styles and an Outlook table fallback.
+HTTPS local/Supabase/configured R2 images reuse the Next image optimizer, while other
+public catalog image hosts retain their original URL. Validate the first campaign in
+your supported email clients before a production mailing.
+
 Navigate to http://localhost:3000/admin and log in with your `ADMIN_PASSWORD`.
 
 ### Admin Features

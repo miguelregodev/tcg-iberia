@@ -310,3 +310,29 @@ export interface Paginated<T> {
   pageSize: number;
   totalPages: number;
 }
+
+export interface B2bCampaignProduct {
+  id: string;
+  name: string;
+  imageUrl: string | null;
+  /** Optional because campaigns queued before product links were added lack it. */
+  slug?: string;
+  /** Present on product-search results; absent from persisted campaign snapshots. */
+  stock?: number;
+}
+
+export interface B2bCampaignSummary {
+  id: string;
+  subject: string;
+  createdBy: string;
+  createdAt: string;
+  completedAt: string | null;
+  total: number;
+  pending: number;
+  sending: number;
+  accepted: number;
+  failed: number;
+  unknown: number;
+  excluded: number;
+  failures: Array<{ email: string; status: string; error: string | null }>;
+}

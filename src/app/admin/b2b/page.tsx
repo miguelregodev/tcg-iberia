@@ -20,6 +20,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AdminNav } from '@/components/AdminNav';
 import { AdminB2bOrdersPanel } from '@/components/b2b-orders/AdminB2bOrdersPanel';
+import dynamic from 'next/dynamic';
+import { B2bMarketingPreference } from '@/components/B2bMarketingPreference';
+
+const AdminB2bCampaigns = dynamic(() => import('@/components/AdminB2bCampaigns').then((mod) => mod.AdminB2bCampaigns));
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -61,6 +65,7 @@ interface B2bRequest {
 
 interface B2bCustomer {
   id: string;
+  marketingEmailsEnabled: boolean;
   email: string;
   status: B2bCustomerStatus;
   companyName: string;
@@ -149,7 +154,8 @@ function formatDate(iso: string | null): string {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function AdminB2bPage() {
-  const [tab, setTab] = useState<'requests' | 'customers' | 'orders'>('requests');
+  const [tab, setTab] = useState<'requests' | 'customers' | 'orders' | 'campaigns'>('requests');
+  const [campaignsVisited, setCampaignsVisited] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
   const pushNotification = useCallback((type: 'success' | 'error', message: string) => {
@@ -188,12 +194,12 @@ export default function AdminB2bPage() {
           </p>
         </div>
 
-        <div className="mb-6 flex border-b border-dark-border">
-          {(['requests', 'customers', 'orders'] as const).map((t) => (
+        <div className="mb-6 flex flex-wrap border-b border-dark-border">
+          {(['requests', 'customers', 'orders', 'campaigns'] as const).map((t) => (
             <button
               key={t}
               type="button"
-              onClick={() => setTab(t)}
+              onClick={() => { if (t === 'campaigns') setCampaignsVisited(true); setTab(t); }}
               className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-medium transition-colors ${
                 tab === t
                   ? 'border-premium-gold text-premium-gold'
@@ -204,7 +210,7 @@ export default function AdminB2bPage() {
                 ? 'Solicitudes'
                 : t === 'customers'
                   ? 'Clientes'
-                  : 'Pedidos'}
+                  : t === 'orders' ? 'Pedidos' : 'Campañas B2B'}
             </button>
           ))}
         </div>
@@ -213,9 +219,10 @@ export default function AdminB2bPage() {
           <RequestsTab notify={pushNotification} />
         ) : tab === 'customers' ? (
           <CustomersTab notify={pushNotification} />
-        ) : (
+        ) : tab === 'orders' ? (
           <AdminB2bOrdersPanel notify={pushNotification} />
-        )}
+        ) : null}
+        {campaignsVisited ? <div hidden={tab !== 'campaigns'}><AdminB2bCampaigns /></div> : null}
       </div>
     </div>
   );
@@ -749,6 +756,7 @@ function CustomersTab({
                       <div className="max-w-[220px] truncate" title={c.companyName}>
                         {c.companyName}
                       </div>
+                      <p className="text-xs text-text-secondary">Email comercial: {c.marketingEmailsEnabled ? 'Suscrito' : 'No suscrito'}</p>
                     </td>
                     <td className="px-4 py-3 text-text-secondary">{c.contactName}</td>
                     <td className="px-4 py-3 text-text-secondary">{c.email}</td>
@@ -913,6 +921,7 @@ function CustomerEditModal({
           </button>
         </div>
         <div className="px-6 py-6 space-y-4">
+          <B2bMarketingPreference customerId={customer.id} />
           <div className="grid md:grid-cols-2 gap-4">
             <Field label="Razón social" required>
               <input

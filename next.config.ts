@@ -1,11 +1,15 @@
 import type { NextConfig } from 'next';
 import { withSentryConfig } from '@sentry/nextjs';
+import { getR2ImageOrigin } from './src/lib/products/image-origin';
+
+const r2ImageOrigin = getR2ImageOrigin();
 
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DEV_DIST_DIR || '.next',
   reactStrictMode: true,
   images: {
     remotePatterns: [
+      ...(r2ImageOrigin ? [{ protocol: 'https' as const, hostname: new URL(r2ImageOrigin).hostname }] : []),
       {
         protocol: 'https',
         hostname: '*.supabase.co',

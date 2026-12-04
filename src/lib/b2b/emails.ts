@@ -47,7 +47,7 @@ type Cached = { transporter: nodemailer.Transporter | null };
 const globalForMailer = global as unknown as { _tcgMailer?: Cached };
 if (!globalForMailer._tcgMailer) globalForMailer._tcgMailer = { transporter: null };
 
-function getTransporter(): nodemailer.Transporter {
+export function getTransporter(): nodemailer.Transporter {
   if (globalForMailer._tcgMailer!.transporter) {
     return globalForMailer._tcgMailer!.transporter;
   }
@@ -74,12 +74,12 @@ function getTransporter(): nodemailer.Transporter {
 
 // Strips accidental wrapping quotes from env values (Vercel dashboard doesn't
 // strip them like dotenv does), which otherwise breaks the SMTP MAIL FROM command.
-function getFromAddress(fallback: string): string {
+export function getFromAddress(fallback: string): string {
   const raw = process.env.SMTP_FROM || fallback;
   return raw.trim().replace(/^["']+|["']+$/g, '');
 }
 
-function escapeHtml(input: string | number | null | undefined): string {
+export function escapeHtml(input: string | number | null | undefined): string {
   if (input === null || input === undefined) return '';
   return String(input)
     .replace(/&/g, '&amp;')
@@ -90,7 +90,7 @@ function escapeHtml(input: string | number | null | undefined): string {
 }
 
 // ── Shared email shell ──────────────────────────────────────────────────────
-function htmlShell(title: string, contentHtml: string): string {
+export function renderB2bEmailShell(title: string, contentHtml: string): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -126,6 +126,8 @@ function htmlShell(title: string, contentHtml: string): string {
 </body>
 </html>`;
 }
+
+const htmlShell = renderB2bEmailShell;
 
 function primaryButton(label: string, href: string): string {
   return `

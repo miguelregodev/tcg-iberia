@@ -13,7 +13,7 @@
  *   which already shows B2B prices when the user is logged in as B2B.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Product } from '@/types';
@@ -22,6 +22,7 @@ import { useB2BSession } from '@/context/B2BSessionContext';
 import { useB2BPrices } from '@/hooks/useB2BPrices';
 import { trackCategoryViewed } from '@/lib/analytics/events';
 import { ProductCardB2B } from './ProductCardB2B';
+import { B2BModal } from './B2BModal';
 import { CatalogPriceControls } from '@/components/CatalogPriceControls';
 import { useCatalogPriceFilter } from '@/hooks/useCatalogPriceFilter';
 
@@ -54,15 +55,15 @@ export function B2BCatalogPage({ language }: Props) {
   const router = useRouter();
   const { isB2B, customer, loading: sessionLoading } = useB2BSession();
 
-  // Redirect non-B2B users away
+  // Non-B2B visitors get the B2B login modal; dismissing it falls back to the home page.
+  const [loginDismissed, setLoginDismissed] = useState(false);
+  const closeLogin = useCallback(() => setLoginDismissed(true), []);
   const redirected = useRef(false);
   useEffect(() => {
-    if (sessionLoading) return;
-    if (!isB2B && !redirected.current) {
-      redirected.current = true;
-      router.replace('/');
-    }
-  }, [isB2B, sessionLoading, router]);
+    if (sessionLoading || isB2B || !loginDismissed || redirected.current) return;
+    redirected.current = true;
+    router.replace('/');
+  }, [isB2B, sessionLoading, loginDismissed, router]);
 
   // Show all languages when none supplied
   const activeLanguage: LanguageFilter = language ?? 'ALL';
@@ -155,7 +156,18 @@ export function B2BCatalogPage({ language }: Props) {
     );
   }
 
-  if (!isB2B) return null;
+  if (!isB2B) {
+    return (
+      <div className="min-h-screen bg-dark-bg">
+        <B2BModal
+          isOpen={!loginDismissed}
+          onClose={closeLogin}
+          redirectTo={language ? `/b2b-catalog?language=${encodeURIComponent(language)}` : '/b2b-catalog'}
+          loginAfterCustomerSignOut
+        />
+      </div>
+    );
+  }
 
   return (
     <>

@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Product } from '@/types';
 import { useCart } from '@/context/CartContext';
 import { useB2BSession } from '@/context/B2BSessionContext';
 import { useB2BPrices } from '@/hooks/useB2BPrices';
+import { B2BModal } from '@/components/B2BModal';
 import { getB2BStockLabel, getProductInventoryState, formatReleaseDate } from '@/lib/products/state';
 
 interface Props {
@@ -30,7 +31,9 @@ export function B2BProductDetailClient({ product }: Props) {
   const router = useRouter();
   const { isB2B, loading: sessionLoading } = useB2BSession();
 
-  // Redirect non-B2B visitors to the public product page
+  // Non-B2B visitors get the B2B login modal; dismissing it falls back to the public page.
+  const [loginDismissed, setLoginDismissed] = useState(false);
+  const closeLogin = useCallback(() => setLoginDismissed(true), []);
   const redirected = useRef(false);
   console.log({
     sessionLoading,
@@ -38,13 +41,10 @@ export function B2BProductDetailClient({ product }: Props) {
     productId: product.id,
   });
   useEffect(() => {
-    
-    if (sessionLoading) return;
-    if (!isB2B && !redirected.current) {
-      redirected.current = true;
-      router.replace(`/product/${product.slug}`);
-    }
-  }, [isB2B, sessionLoading, router, product.slug]);
+    if (sessionLoading || isB2B || !loginDismissed || redirected.current) return;
+    redirected.current = true;
+    router.replace(`/product/${product.slug}`);
+  }, [isB2B, sessionLoading, loginDismissed, router, product.slug]);
 
   // Fetch B2B price overrides for this product
   const b2bOverrides = useB2BPrices([product.id]);
@@ -90,7 +90,18 @@ export function B2BProductDetailClient({ product }: Props) {
     );
   }
 
-  if (!isB2B) return null;
+  if (!isB2B) {
+    return (
+      <div className="min-h-screen bg-dark-bg">
+        <B2BModal
+          isOpen={!loginDismissed}
+          onClose={closeLogin}
+          redirectTo={`/b2b/product/${encodeURIComponent(product.slug)}`}
+          loginAfterCustomerSignOut
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-dark-bg py-8 md:py-16">
