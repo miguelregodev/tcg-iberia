@@ -16,6 +16,7 @@
 import { useB2BSession } from '@/context/B2BSessionContext';
 import { useB2BPrices, resolveEffectivePrice } from '@/hooks/useB2BPrices';
 import { getPublicPriceDetails } from '@/lib/products/price-filter';
+import { lowestB2bPrice } from '@/lib/b2b/variants';
 
 interface Props {
   productId: string;
@@ -54,6 +55,20 @@ export function ProductPriceDisplay({
   const hasLiveOpening = !usingB2B && publicDetails.hasLiveOpening;
   const { originalPrice } = publicDetails;
   const displayPrice = usingB2B ? price : publicDetails.displayPrice;
+
+  if (isB2B) {
+    const startingPrice = lowestB2bPrice(overrides.get(productId));
+    return (
+      <div className={className ?? 'flex items-center gap-2'}>
+        <p className={priceClassName ?? 'text-premium-gold font-bold text-sm'}>
+          {!overrides.has(productId) ? 'Cargando disponibilidad...' : startingPrice === null
+            ? 'Agotado'
+            : `Desde ${startingPrice.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`}
+        </p>
+        <span className="text-[10px] text-text-muted">B2B · Impuestos no incluidos</span>
+      </div>
+    );
+  }
 
   return (
     <div className={className ?? 'flex items-center gap-2'}>

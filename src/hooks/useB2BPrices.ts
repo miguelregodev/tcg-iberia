@@ -4,7 +4,7 @@
  * useB2BPrices
  *
  * Fetches wholesale price overrides for the given product IDs when the user
- * has an ACTIVE B2B session. Returns a Map<productId, { b2bPrice }>.
+ * has an ACTIVE B2B session. Returns net variant prices and independent stock by product ID.
  *
  * When there's no active B2B session, returns an empty Map immediately and
  * makes no network request — safe to call from any product listing.
@@ -15,10 +15,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useB2BSession } from '@/context/B2BSessionContext';
+import { lowestB2bPrice, type B2bVariantProduct } from '@/lib/b2b/variants';
 
-export interface B2BPriceOverride {
-  b2bPrice: number | null;
-}
+export interface B2BPriceOverride extends B2bVariantProduct {}
 
 export async function fetchB2BPriceOverrides(
   productIds: string[],
@@ -92,7 +91,7 @@ export function resolveEffectivePrice(params: {
   overrides: Map<string, B2BPriceOverride>;
 }): { price: number; isB2B: boolean } {
   const o = params.overrides.get(params.productId);
-  const override = o?.b2bPrice ?? null;
+  const override = lowestB2bPrice(o);
   if (override !== null && override > 0) {
     return { price: override, isB2B: true };
   }

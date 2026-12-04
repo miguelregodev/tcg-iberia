@@ -96,7 +96,7 @@ describe('admin order creation', () => {
     expect(mocks.createOrder).not.toHaveBeenCalled();
 
     await adminCreate(json('/api/admin/b2b/orders', { ...validBody, items: [{ productId: 'p1', quantity: 2, unitPriceEur: 0.01 }] }));
-    expect(mocks.createOrder.mock.calls[0][0].lines).toEqual([{ productId: 'p1', quantity: 2, discountPercent: 0 }]);
+    expect(mocks.createOrder.mock.calls[0][0].lines).toEqual([{ productId: 'p1', variant: 'SEALED', quantity: 2, discountPercent: 0 }]);
   });
 
   it('requires an idempotency key and refuses disabled customers', async () => {

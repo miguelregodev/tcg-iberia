@@ -45,6 +45,8 @@ export function isOrderItemSnapshot(value: unknown): value is OrderItemSnapshot 
   const item = value as Record<string, unknown>;
 
   return (
+    (item.variant === undefined || item.variant === 'SEALED' || item.variant === 'LIVE_OPENING') &&
+    !(typeof item.id === 'string' && item.id.endsWith('_no_shrink')) &&
     typeof item.id === 'string' &&
     typeof item.name === 'string' &&
     typeof item.quantity === 'number' &&

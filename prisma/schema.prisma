@@ -108,6 +108,25 @@ enum ProductVariant {
   LIVE_OPENING
 }
 
+enum B2bProductVariant {
+  SEALED
+  NO_SHRINK
+}
+
+model B2bInventoryMovement {
+  id        String            @id @default(cuid())
+  productId String
+  variant   B2bProductVariant
+  delta     Int
+  reason    String            @db.VarChar(60)
+  actor     String            @db.VarChar(120)
+  orderId   String?
+  createdAt DateTime          @default(now())
+
+  @@index([productId, createdAt])
+  @@index([orderId])
+}
+
 /// AnnouncementBanner model stores rotating announcement messages shown site-wide below the navigation.
 /// Administrators manage banners from the Admin Panel (/admin/banners).
 /// Only banners with enabled=true are served to the storefront.
@@ -178,6 +197,9 @@ model Product {
   /// Optional wholesale price for authenticated B2B customers (SEALED variant only).
   /// When present, replaces the public `price` for logged-in active B2B users.
   b2bPrice             Decimal? @db.Decimal(10, 2)
+  b2bPriceNoShrink     Decimal? @db.Decimal(10, 2)
+  /// B2B-only physical pool. `stock` remains the shared B2C / B2B Sealed pool.
+  noShrinkStock        Int      @default(0)
   notes                String?  @db.Text
   type                 String?  @db.VarChar(100)
   releaseDate          DateTime?
@@ -1392,6 +1414,9 @@ model B2bOrder {
   paymentStatus       B2bPaymentStatus     @default(PENDING)
   fulfillmentStatus   B2bFulfillmentStatus @default(PENDING)
   items               Json
+  /// False for legacy orders, which never deducted inventory.
+  inventoryDebited    Boolean              @default(false)
+  inventoryVersion    Int                  @default(0)
   /// Snapshot of the customer's company / addresses when the order was placed.
   customerSnapshot    Json
   vatRate             Decimal              @default(0.21) @db.Decimal(5, 4)

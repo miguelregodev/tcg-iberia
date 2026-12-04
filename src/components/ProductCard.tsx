@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { useB2BSession } from '@/context/B2BSessionContext';
 import { Product } from '@/types';
 import { formatReleaseDate, getProductInventoryState } from '@/lib/products/state';
 import { getCategoryForProductType } from '@/lib/products/categories';
@@ -25,6 +28,7 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product, showLanguageFlag = true, showAddToCart = false }: ProductCardProps) {
+  const { isB2B } = useB2BSession();
   const flagInfo = getLanguageFlag(product.language);
   const inventoryState = getProductInventoryState({
     stock: product.stock,
@@ -69,7 +73,7 @@ export function ProductCard({ product, showLanguageFlag = true, showAddToCart = 
         
         <h3 className="text-lg font-semibold mb-2 text-text-primary group-hover:text-premium-gold transition-colors line-clamp-2 min-h-[3.5rem]">
           {/* Stretched link: the whole card is clickable without nesting the cart button in an anchor. */}
-          <Link href={`/product/${product.slug}`} className="after:absolute after:inset-0">
+          <Link href={`${isB2B ? '/b2b' : ''}/product/${product.slug}`} className="after:absolute after:inset-0">
             {product.name}
           </Link>
         </h3>

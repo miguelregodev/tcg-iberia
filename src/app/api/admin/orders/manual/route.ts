@@ -45,6 +45,9 @@ export async function POST(request: NextRequest) {
     const items = input.items.map((item: unknown) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) throw new OrderInputError('Producto inválido.');
       const line = item as Record<string, unknown>;
+      if (line.variant !== undefined && line.variant !== 'SEALED') {
+        throw new OrderInputError('Variante no disponible en pedidos B2C.');
+      }
       if (typeof line.productId !== 'string' || !line.productId || line.productId.length > 255 ||
           typeof line.quantity !== 'number' || !Number.isSafeInteger(line.quantity) ||
           line.quantity < 1 || line.quantity > 10000) {

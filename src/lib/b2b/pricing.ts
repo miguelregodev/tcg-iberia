@@ -18,14 +18,15 @@
  * (admin only) discount percentages / shipping cost.
  */
 
-import type { B2bOrderLineSnapshot } from '@/types';
+import type { B2bOrderLineSnapshot, B2bProductVariant } from '@/types';
 import { B2B_IVA_RATE, b2bNetPrice } from './company';
+import { b2bLineKey, getB2bVariant, isB2bVariant, type B2bVariantProduct } from './variants';
 
 export const B2B_MAX_QTY_PER_LINE = 999;
 export const B2B_MAX_LINES = 100;
 export const B2B_MAX_SHIPPING_COST = 10_000;
 
-export interface PricingProduct {
+export interface PricingProduct extends B2bVariantProduct {
   id: string;
   name: string;
   slug: string;
@@ -37,12 +38,13 @@ export interface PricingProduct {
 
 export interface OrderLineInput {
   productId: string;
+  variant?: B2bProductVariant;
   quantity: number;
   /** 0–100, max 2 decimals. Only honoured for admin-created orders. */
   discountPercent: number;
 }
 
-export type PricingRejectionReason = 'unavailable' | 'no_price';
+export type PricingRejectionReason = 'unavailable' | 'no_price' | 'insufficient_stock';
 
 export interface PricingResult {
   items: B2bOrderLineSnapshot[];
@@ -85,22 +87,25 @@ export function parseOrderLines(
   raw.forEach((entry, index) => {
     const label = `Línea ${index + 1}`;
     if (!entry || typeof entry !== 'object') {
-      if (opts.strict) errors.push(`${label}: formato inválido.`);
+      errors.push(`${label}: formato inválido.`);
       return;
     }
     const r = entry as Record<string, unknown>;
     const productId = typeof r.productId === 'string' ? r.productId.trim() : '';
     const quantity =
-      typeof r.quantity === 'number' ? r.quantity : Number.parseInt(String(r.quantity), 10);
+      typeof r.quantity === 'number' ? r.quantity : Number(r.quantity);
+    const variant = r.variant === undefined ? 'SEALED' : r.variant;
+    if (!isB2bVariant(variant)) {
+      errors.push(`${label}: variante inválida.`);
+      return;
+    }
 
     if (!productId || productId.length > 64) {
-      if (opts.strict) errors.push(`${label}: producto inválido.`);
+      errors.push(`${label}: producto inválido.`);
       return;
     }
     if (!Number.isInteger(quantity) || quantity <= 0 || quantity > B2B_MAX_QTY_PER_LINE) {
-      if (opts.strict) {
-        errors.push(`${label}: la cantidad debe ser un entero entre 1 y ${B2B_MAX_QTY_PER_LINE}.`);
-      }
+      errors.push(`${label}: la cantidad debe ser un entero entre 1 y ${B2B_MAX_QTY_PER_LINE}.`);
       return;
     }
 
@@ -114,17 +119,22 @@ export function parseOrderLines(
       discountPercent = d;
     }
 
-    const prev = merged.get(productId);
+    const key = b2bLineKey(productId, variant);
+    const prev = merged.get(key);
     if (prev) {
       if (opts.strict) {
         errors.push(`${label}: producto duplicado; ajusta la cantidad de la línea existente.`);
         return;
       }
-      const quantitySum = Math.min(prev.quantity + quantity, B2B_MAX_QTY_PER_LINE);
-      merged.set(productId, { ...prev, quantity: quantitySum });
+      const quantitySum = prev.quantity + quantity;
+      if (quantitySum > B2B_MAX_QTY_PER_LINE) {
+        errors.push(`${label}: cantidad total excesiva.`);
+        return;
+      }
+      merged.set(key, { ...prev, quantity: quantitySum });
       return;
     }
-    merged.set(productId, { productId, quantity, discountPercent });
+    merged.set(key, { productId, variant, quantity, discountPercent });
   });
 
   const lines = Array.from(merged.values());
@@ -173,12 +183,18 @@ export function priceB2bOrder(
       rejections.push({ productId: line.productId, reason: 'unavailable' });
       continue;
     }
-    if (product.b2bPrice === null) {
+    const variant = line.variant ?? 'SEALED';
+    const selected = getB2bVariant(product, variant);
+    if (selected.price === null || !Number.isFinite(selected.price) || selected.price <= 0) {
       rejections.push({ productId: line.productId, reason: 'no_price' });
       continue;
     }
 
-    const unitCents = toCents(b2bNetPrice(product.b2bPrice));
+    if (!Number.isInteger(line.quantity) || line.quantity < 1 || !Number.isInteger(selected.stock) || selected.stock < line.quantity) {
+      rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
+      continue;
+    }
+    const unitCents = toCents(b2bNetPrice(selected.price));
     const grossCents = unitCents * line.quantity;
     const percentBasisPoints = Math.round(line.discountPercent * 100);
     const lineDiscountCents = Math.round((grossCents * percentBasisPoints) / 10_000);
@@ -192,7 +208,7 @@ export function priceB2bOrder(
       name: product.name,
       sku: product.slug,
       language: product.language,
-      variant: 'SEALED',
+      variant,
       imageUrl: product.imageUrl,
       quantity: line.quantity,
       unitPriceEur: fromCents(unitCents),

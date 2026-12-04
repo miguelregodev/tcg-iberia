@@ -8,6 +8,7 @@
 
 import type { B2bOrderLineSnapshot, B2bOrderTotals } from '@/types';
 import { eurFmt } from './B2bOrderUi';
+import { b2bLineDescription } from '@/lib/b2b/variants';
 
 const pct = (rate: number) => `${Number((rate * 100).toFixed(2)).toLocaleString('es-ES')}%`;
 
@@ -56,8 +57,8 @@ export function B2bOrderLinesTable({ items, totals, showImages = false }: B2bOrd
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="font-medium text-text-primary truncate max-w-[22rem]" title={it.name}>
-                        {it.name}
+                      <div className="font-medium text-text-primary truncate max-w-[22rem]" title={b2bLineDescription(it)}>
+                        {b2bLineDescription(it)}
                       </div>
                       {it.sku && <div className="text-xs text-text-muted truncate">Ref. {it.sku}</div>}
                     </div>

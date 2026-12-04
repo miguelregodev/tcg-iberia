@@ -12,6 +12,7 @@ import { useB2BPrices } from '@/hooks/useB2BPrices';
 import { Breadcrumbs } from './Breadcrumbs';
 import { CatalogPriceControls } from '@/components/CatalogPriceControls';
 import { useCatalogPriceFilter } from '@/hooks/useCatalogPriceFilter';
+import { lowestB2bPrice } from '@/lib/b2b/variants';
 
 type Language = 'ENGLISH' | 'JAPANESE' | 'KOREAN' | 'SPANISH' | 'CHINESE';
 
@@ -123,17 +124,17 @@ export function ProductListPage({
     if (!isB2B) return products;
     return products.filter((p) => {
       const o = b2bOverrides.get(p.id);
-      return !!(o?.b2bPrice && o.b2bPrice > 0);
+      return !!((o?.b2bPrice && o.b2bPrice > 0) || (o?.b2bPriceNoShrink && o.b2bPriceNoShrink > 0));
     });
   }, [isB2B, products, b2bOverrides]);
   const inStockCount = useMemo(
-    () => b2bFilteredProducts.filter((p) => p.available).length,
-    [b2bFilteredProducts],
+    () => b2bFilteredProducts.filter((p) => isB2B ? lowestB2bPrice(b2bOverrides.get(p.id)) !== null : p.available).length,
+    [b2bFilteredProducts, isB2B, b2bOverrides],
   );
   const stockFilteredProducts = useMemo(() => {
     if (!inStockOnly) return b2bFilteredProducts;
-    return b2bFilteredProducts.filter((p) => p.available);
-  }, [b2bFilteredProducts, inStockOnly]);
+    return b2bFilteredProducts.filter((p) => isB2B ? lowestB2bPrice(b2bOverrides.get(p.id)) !== null : p.available);
+  }, [b2bFilteredProducts, inStockOnly, isB2B, b2bOverrides]);
   const { visibleProducts, priceOptions, setPriceOptions, hasPriceFilter, priceKey, priceBounds } =
     useCatalogPriceFilter(stockFilteredProducts, isB2B ? b2bOverrides : undefined);
 

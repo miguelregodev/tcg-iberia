@@ -5,6 +5,7 @@
 
 import type { B2bCustomer } from '@prisma/client';
 import type { B2bCustomerSnapshot, B2bOrderLineSnapshot } from '@/types';
+import { isB2bVariant } from './variants';
 
 export function customerToSnapshot(c: Pick<
   B2bCustomer,
@@ -36,7 +37,7 @@ export function readOrderItems(json: unknown): B2bOrderLineSnapshot[] {
       name: String(r.name ?? ''),
       sku: str(r.sku),
       language: str(r.language),
-      variant: str(r.variant),
+      variant: isB2bVariant(r.variant) ? r.variant : 'SEALED',
       imageUrl: str(r.imageUrl),
       quantity: num(r.quantity),
       unitPriceEur: num(r.unitPriceEur),

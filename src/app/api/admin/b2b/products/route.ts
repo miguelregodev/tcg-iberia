@@ -13,6 +13,7 @@ import { db } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/b2b/admin-auth';
 import { b2bNetPrice } from '@/lib/b2b/company';
 import { b2bErrorResponse } from '@/lib/b2b/errors';
+import { B2B_VARIANTS, getB2bVariant } from '@/lib/b2b/variants';
 
 const MAX_ALL_PRODUCTS = 5000;
 
@@ -27,27 +28,32 @@ export async function GET(request: NextRequest) {
     const rows = await db.product.findMany({
       where: {
         visible: true,
-        b2bPrice: { not: null },
-        ...(q && {
-          OR: [
-            { name: { contains: q, mode: 'insensitive' } },
-            { slug: { contains: q, mode: 'insensitive' } },
-          ],
-        }),
+        AND: [
+          { OR: [{ b2bPrice: { gt: 0 } }, { b2bPriceNoShrink: { gt: 0 } }] },
+          ...(q ? [{ OR: [
+            { name: { contains: q, mode: 'insensitive' as const } },
+            { slug: { contains: q, mode: 'insensitive' as const } },
+          ] }] : []),
+        ],
       },
       orderBy: q ? [{ priority: 'asc' }, { name: 'asc' }] : [{ name: 'asc' }],
       take: q ? 20 : MAX_ALL_PRODUCTS,
-      select: { id: true, name: true, slug: true, language: true, imageUrl: true, stock: true, b2bPrice: true },
+      select: { id: true, name: true, slug: true, language: true, imageUrl: true, stock: true, noShrinkStock: true, b2bPrice: true, b2bPriceNoShrink: true },
     });
     return NextResponse.json({
-      products: rows.map((p) => ({
+      products: rows.flatMap((p) => B2B_VARIANTS.flatMap((variant) => {
+        const selected = getB2bVariant({ ...p, b2bPrice: p.b2bPrice === null ? null : Number(p.b2bPrice), b2bPriceNoShrink: p.b2bPriceNoShrink === null ? null : Number(p.b2bPriceNoShrink) }, variant);
+        if (selected.price === null || selected.price <= 0) return [];
+        return [{
         id: p.id,
+        variant,
         name: p.name,
         sku: p.slug,
         language: p.language,
         imageUrl: p.imageUrl,
-        stock: p.stock,
-        unitPriceEur: p.b2bPrice === null ? null : b2bNetPrice(Number(p.b2bPrice)),
+        stock: selected.stock,
+        unitPriceEur: b2bNetPrice(selected.price),
+      }];
       })),
     });
   } catch (err) {

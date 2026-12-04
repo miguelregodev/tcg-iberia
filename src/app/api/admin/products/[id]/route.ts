@@ -1,9 +1,14 @@
 import { db } from '@/lib/db';
+import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteFromSupabaseStorage } from '@/lib/supabase-storage';
 import { deleteFromR2, extractR2KeyFromUrl } from '@/lib/r2';
 import * as Sentry from '@sentry/nextjs';
 import { dispatchStockAlertsForProduct } from '@/lib/stock-alerts';
+import { parseB2bPrice, parseStock } from '@/lib/b2b/product-input';
+import { auditInventoryAdjustment } from '@/lib/b2b/inventory';
+import { getAdminActor } from '@/lib/b2b/admin-auth';
+import { B2bServiceError, b2bErrorResponse } from '@/lib/b2b/errors';
 
 function isAuthenticated(request: NextRequest): boolean {
   const cookie = request.cookies.get('tcg_admin_auth');
@@ -23,16 +28,22 @@ export async function PUT(
     const body = await request.json();
     const previous = await db.product.findUnique({
       where: { id },
-      select: { id: true, stock: true },
+      select: { id: true, stock: true, noShrinkStock: true },
     });
 
     if (!previous) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    const nextStock = parseInt(body.stock);
-    const product = await db.product.update({
-      where: { id },
+    const nextStock = parseStock(body.stock);
+    const nextNoShrinkStock = body.noShrinkStock === undefined ? previous.noShrinkStock : parseStock(body.noShrinkStock);
+    const product = await db.$transaction(async (tx) => {
+    if ((body.expectedStock !== undefined && parseStock(body.expectedStock) !== previous.stock) ||
+        (body.expectedNoShrinkStock !== undefined && parseStock(body.expectedNoShrinkStock) !== previous.noShrinkStock)) {
+      throw new B2bServiceError('El stock ha cambiado. Recarga el producto antes de guardar.', 409);
+    }
+    const updated = await tx.product.update({
+      where: { id, stock: previous.stock, noShrinkStock: previous.noShrinkStock },
       data: {
         name: body.name,
         description: body.description,
@@ -44,7 +55,9 @@ export async function PUT(
             ? undefined
             : body.b2bPrice === null || body.b2bPrice === ''
               ? null
-              : parseFloat(body.b2bPrice),
+              : parseB2bPrice(body.b2bPrice),
+        b2bPriceNoShrink: body.b2bPriceNoShrink === undefined ? undefined : parseB2bPrice(body.b2bPriceNoShrink),
+        noShrinkStock: nextNoShrinkStock,
         notes: body.notes || null,
         type: body.type || null,
         releaseDate: body.releaseDate ? new Date(body.releaseDate) : null,
@@ -58,6 +71,9 @@ export async function PUT(
         widthCm: body.widthCm ? parseFloat(body.widthCm) : null,
         heightCm: body.heightCm ? parseFloat(body.heightCm) : null,
       },
+    });
+    await auditInventoryAdjustment(tx, id, previous, updated, getAdminActor());
+    return updated;
     });
 
     // Trigger alerts only when product transitions from out-of-stock to available.
@@ -81,10 +97,10 @@ export async function PUT(
 
     return NextResponse.json(product);
   } catch (error) {
-    return NextResponse.json(
-      { error: 'Failed to update product' },
-      { status: 500 }
-    );
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      return NextResponse.json({ error: 'El stock ha cambiado. Recarga el producto.' }, { status: 409 });
+    }
+    return b2bErrorResponse(error, 'update_product');
   }
 }
 

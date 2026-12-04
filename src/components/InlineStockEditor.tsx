@@ -1,16 +1,20 @@
 'use client';
 
 import { useState } from 'react';
+import type { B2bProductVariant } from '@/types';
+import { B2B_VARIANT_LABEL } from '@/lib/b2b/variants';
 
 interface InlineStockEditorProps {
   productId: string;
   initialStock: number;
+  variant?: B2bProductVariant;
   onStockUpdated?: (newStock: number) => void;
 }
 
 export function InlineStockEditor({
   productId,
   initialStock,
+  variant = 'SEALED',
   onStockUpdated,
 }: InlineStockEditorProps) {
   const [isEditing, setIsEditing] = useState(false);
@@ -18,7 +22,7 @@ export function InlineStockEditor({
   const [newStock, setNewStock] = useState(initialStock.toString());
   const [isUpdating, setIsUpdating] = useState(false);
 
-  const hasChanged = parseInt(newStock) !== stock;
+  const hasChanged = Number(newStock) !== stock;
 
   const handleEdit = () => {
     setIsEditing(true);
@@ -31,9 +35,9 @@ export function InlineStockEditor({
   };
 
   const handleUpdate = async () => {
-    const newStockNum = parseInt(newStock, 10);
+    const newStockNum = newStock.trim() === '' ? NaN : Number(newStock);
 
-    if (isNaN(newStockNum) || newStockNum < 0) {
+    if (!Number.isInteger(newStockNum) || newStockNum < 0) {
       alert('Por favor ingresa un número válido de stock (≥ 0)');
       return;
     }
@@ -48,7 +52,7 @@ export function InlineStockEditor({
       const response = await fetch(`/api/admin/products/${productId}/stock`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stock: newStockNum }),
+        body: JSON.stringify({ stock: newStockNum, expectedStock: stock, variant }),
       });
 
       if (response.ok) {
@@ -73,7 +77,9 @@ export function InlineStockEditor({
   if (!isEditing) {
     return (
       <div className="flex items-center justify-center gap-2">
-        <span
+        <button
+          type="button"
+          aria-label={`Editar stock ${B2B_VARIANT_LABEL[variant]}: ${stock}`}
           onClick={handleEdit}
           className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold cursor-pointer hover:opacity-80 transition-opacity ${
             outOfStock
@@ -84,7 +90,7 @@ export function InlineStockEditor({
           }`}
         >
           {stock}
-        </span>
+        </button>
       </div>
     );
   }
@@ -94,6 +100,8 @@ export function InlineStockEditor({
       <input
         type="number"
         min="0"
+        step="1"
+        aria-label={`Stock ${B2B_VARIANT_LABEL[variant]}`}
         value={newStock}
         onChange={(e) => setNewStock(e.target.value)}
         disabled={isUpdating}

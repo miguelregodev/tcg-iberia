@@ -8,6 +8,9 @@ const product = (over: Partial<PricingProduct> = {}): PricingProduct => ({
   language: 'JAPANESE',
   imageUrl: 'https://img/p1.png',
   b2bPrice: 121, // stored VAT-included → 100.00 net
+  b2bPriceNoShrink: 108.9,
+  stock: 1000,
+  noShrinkStock: 2,
   visible: true,
   ...over,
 });
@@ -108,7 +111,7 @@ describe('parseOrderLines', () => {
     expect(errors).toHaveLength(6);
   });
 
-  it('lenient mode drops invalid lines, merges duplicates and ignores client discounts', () => {
+  it('reports invalid lines, merges duplicates and ignores client discounts', () => {
     const { lines, errors } = parseOrderLines(
       [
         { productId: 'a', quantity: 2, discountPercent: 50 },
@@ -118,8 +121,8 @@ describe('parseOrderLines', () => {
       ],
       { strict: false, allowDiscount: false }
     );
-    expect(errors).toEqual([]);
-    expect(lines).toEqual([{ productId: 'a', quantity: 5, discountPercent: 0 }]);
+    expect(errors).toHaveLength(2);
+    expect(lines).toEqual([{ productId: 'a', variant: 'SEALED', quantity: 5, discountPercent: 0 }]);
   });
 
   it('rejects empty or oversized orders', () => {

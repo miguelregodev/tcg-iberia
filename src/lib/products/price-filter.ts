@@ -22,10 +22,11 @@ export function getCatalogPriceBounds<T>(
   let max = -Infinity;
   for (const product of products) {
     const price = getPrice(product);
+    if (!Number.isFinite(price)) continue;
     min = Math.min(min, price);
     max = Math.max(max, price);
   }
-  return { min, max };
+  return Number.isFinite(min) ? { min, max } : null;
 }
 
 export const DEFAULT_PRICE_OPTIONS: CatalogPriceOptions = {

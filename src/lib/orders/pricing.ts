@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
-import type { OrderItemSnapshot } from './items';
+import { isOrderItemSnapshot, type OrderItemSnapshot } from './items';
 
 // Cart ids for the live-opening variant carry a `_live` suffix over the real product id.
 export function getBaseProductId(id: string): string {
@@ -44,7 +44,7 @@ export function toShippingItems(
  * checkout totals never depend on what the browser sent.
  */
 export async function priceOrderItems(items: OrderItemSnapshot[]): Promise<PricedOrderItemsResult> {
-  if (!items.every((item) => Number.isInteger(item.quantity) && item.quantity > 0)) {
+  if (!items.every((item) => isOrderItemSnapshot(item) && Number.isInteger(item.quantity) && item.quantity > 0)) {
     return { ok: false, error: 'Invalid item quantity' };
   }
 
@@ -73,7 +73,12 @@ export async function priceOrderItems(items: OrderItemSnapshot[]): Promise<Price
       return { ok: false, error: `Product no longer available: ${item.name}` };
     }
     pricedItems.push({
-      ...item,
+      id: item.id,
+      name: item.name,
+      quantity: item.quantity,
+      imageUrl: item.imageUrl,
+      releaseDate: item.releaseDate,
+      isPreorder: item.isPreorder,
       price: parseFloat(basePrice.toString()),
       discountPercentage:
         product.discountPercentage != null
