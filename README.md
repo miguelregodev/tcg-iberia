@@ -80,9 +80,8 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 Open **B2B > Campañas B2B** to select subscribed customers, compose a message
 with paragraphs/bold/links, feature catalog products, preview and confirm sending.
 The optional Excel attachment contains every visible catalog product with a positive
-B2B price (the same products B2B customers can order). Its only columns are Product, Language and
-B2B Price (excl. VAT). Prices reuse `b2bNetPrice(b2bPrice)`; accessories have language
-`N/A`. The workbook is generated in memory at dispatch time, never stored.
+B2B price (the same products B2B customers can order). Its only columns are Product and
+B2B Price (excl. VAT). Prices reuse `b2bNetPrice(b2bPrice)`. The workbook is generated in memory at dispatch time, never stored.
 
 **Setup**
 
