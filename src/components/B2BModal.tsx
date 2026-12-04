@@ -28,16 +28,24 @@ interface Props {
   initialMode?: Mode;
   /** Optional success message shown in login mode (e.g. after a password reset). */
   notice?: string | null;
+  /** Internal path to open after a successful login. Defaults to the B2B catalog. */
+  redirectTo?: string;
+  /** Keep the modal open on the B2B login form after the retail customer signs out. */
+  loginAfterCustomerSignOut?: boolean;
 }
 
 const inputClass =
   'w-full bg-dark-bgSecondary border border-dark-border rounded-lg px-3.5 py-2.5 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-premium-gold focus:border-premium-gold transition-colors disabled:opacity-50';
 
-export function B2BModal({ isOpen, onClose, initialMode = 'login', notice }: Props) {
+export function B2BModal({
+  isOpen, onClose, initialMode = 'login', notice, redirectTo = '/b2b-catalog', loginAfterCustomerSignOut = false,
+}: Props) {
   const router = useRouter();
   const { refresh } = useB2BSession();
   const { data: customerSession } = useSession();
-  const hasCustomerSession = !!customerSession?.user;
+  // Hides the retail-session notice immediately, before useSession refetches.
+  const [customerSignedOut, setCustomerSignedOut] = useState(false);
+  const hasCustomerSession = !!customerSession?.user && !customerSignedOut;
   const [mode, setMode] = useState<Mode>(initialMode);
 
   const [email, setEmail] = useState('');
@@ -52,6 +60,7 @@ export function B2BModal({ isOpen, onClose, initialMode = 'login', notice }: Pro
   useEffect(() => {
     if (!isOpen) return;
     setMode(initialMode);
+    setCustomerSignedOut(false);
     setEmail('');
     setPassword('');
     setError(null);
@@ -94,10 +103,10 @@ export function B2BModal({ isOpen, onClose, initialMode = 'login', notice }: Pro
           setError(data.error ?? 'No se pudo iniciar sesión.');
           return;
         }
-        // Success → redirect to B2B catalog
+        // Success → redirect to the requested B2B page
         await refresh();
         onClose();
-        router.push('/b2b-catalog');
+        router.push(redirectTo);
         router.refresh();
       } catch {
         setError('Ha ocurrido un error. Inténtalo de nuevo.');
@@ -105,7 +114,7 @@ export function B2BModal({ isOpen, onClose, initialMode = 'login', notice }: Pro
         setLoading(false);
       }
     },
-    [email, password, refresh, router, onClose]
+    [email, password, refresh, router, onClose, redirectTo]
   );
 
   const handleRequest = useCallback(
@@ -215,7 +224,13 @@ export function B2BModal({ isOpen, onClose, initialMode = 'login', notice }: Pro
               onClick={async () => {
                 await signOut({ redirect: false });
                 router.refresh();
-                onClose();
+                if (loginAfterCustomerSignOut) {
+                  setCustomerSignedOut(true);
+                  setMode('login');
+                  setError(null);
+                } else {
+                  onClose();
+                }
               }}
               className="w-full text-center px-4 py-2 rounded-lg bg-premium-gold text-dark-bg text-sm font-semibold hover:bg-premium-gold_dark transition-colors"
             >

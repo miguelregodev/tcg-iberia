@@ -1221,10 +1221,90 @@ model B2bCustomer {
   loginAudits        B2bLoginAudit[]
   orders             B2bOrder[]
   documents          B2bDocument[]
+  marketingEmailsEnabled Boolean        @default(false)
+  marketingSubscribedAt DateTime?
+  marketingUnsubscribedAt DateTime?
+  marketingChangedAt DateTime?
+  marketingChangeSource String?         @db.VarChar(32)
+  marketingPreferences B2bMarketingPreferenceEvent[]
+  unsubscribeTokens B2bUnsubscribeToken[]
+  campaignRecipients B2bCampaignRecipient[]
 
   @@index([status])
   @@index([email])
   @@index([vatNumber])
+}
+
+model B2bMarketingPreferenceEvent {
+  id         String @id @default(cuid())
+  customerId String
+  enabled    Boolean
+  source     String @db.VarChar(32)
+  actor      String @db.VarChar(255)
+  legalBasis String? @db.VarChar(64)
+  reason     String @db.VarChar(2000)
+  createdAt  DateTime @default(now())
+  customer   B2bCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+}
+
+model B2bUnsubscribeToken {
+  id         String @id @default(cuid())
+  customerId String
+  tokenHash  String @unique @db.VarChar(64)
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime?
+  customer   B2bCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId])
+}
+
+model B2bEmailCampaign {
+  id              String @id @default(cuid())
+  idempotencyKey  String @unique @db.VarChar(64)
+  subject         String @db.VarChar(200)
+  bodyHtml        String @db.Text
+  products        Json
+  attachPriceList Boolean
+  createdBy       String @db.VarChar(255)
+  createdAt       DateTime @default(now())
+  completedAt     DateTime?
+  recipients      B2bCampaignRecipient[]
+
+  @@index([completedAt, createdAt])
+}
+
+enum B2bCampaignRecipientStatus {
+  PENDING
+  SENDING
+  ACCEPTED
+  FAILED
+  UNKNOWN
+  EXCLUDED
+}
+
+model B2bCampaignRecipient {
+  id         String @id @default(cuid())
+  campaignId String
+  customerId String
+  status     B2bCampaignRecipientStatus @default(PENDING)
+  attemptedAt DateTime?
+  acceptedAt DateTime?
+  lastError  String? @db.VarChar(255)
+  campaign   B2bEmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer   B2bCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@unique([campaignId, customerId])
+  @@index([status, campaignId])
+  @@index([customerId])
+}
+
+/// A global lease serializes commercial SMTP batches across serverless instances.
+model B2bCampaignDispatch {
+  id          String @id
+  lockedUntil DateTime
+  owner       String?
 }
 
 /// A persistent B2B session token. The raw token lives only in the customer's

@@ -6,6 +6,7 @@ import { trackPreorderAddedToCart, trackProductAddedToCart, trackProductRemovedF
 import { calculateSubtotal, getFreeShippingState } from '@/lib/shipping/free-shipping';
 import { getProductInventoryState, getProductQuantityLimit } from '@/lib/products/state';
 import { useB2BSession } from '@/context/B2BSessionContext';
+import { CART_OWNER_STORAGE_KEY, readCartOwner, shouldClearCartForB2BSession } from '@/lib/cart-owner';
 
 export interface CartItem {
   product: Product;
@@ -89,7 +90,7 @@ function getOtherVariantQuantity(items: CartItem[], productId: string): number {
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const { isB2B } = useB2BSession();
+  const { isB2B, loading: b2bLoading } = useB2BSession();
   const [items, setItems] = useState<CartItem[]>([]);
   const [cartId, setCartId] = useState<string>('');
   const [isHydrated, setIsHydrated] = useState(false);
@@ -151,6 +152,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const finalPrice = totalPrice + shippingCost;
 
   const addToCart = useCallback((product: Product, quantity: number) => {
+    try {
+      localStorage.setItem(CART_OWNER_STORAGE_KEY, isB2B ? 'b2b' : 'retail');
+    } catch (err) {
+      console.error('Failed to save cart owner to localStorage:', err);
+    }
     setItems(prevItems => {
       const state = getProductInventoryState({
         stock: product.stock,
@@ -268,6 +274,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
       console.error('Failed to reset cart id in localStorage:', err);
     }
   }, []);
+
+  // B2B carts must never inherit items added by a guest or retail customer.
+  useEffect(() => {
+    if (!isHydrated || b2bLoading || !isB2B) return;
+    try {
+      if (shouldClearCartForB2BSession(readCartOwner(localStorage), items.length)) clearCart();
+      localStorage.setItem(CART_OWNER_STORAGE_KEY, 'b2b');
+    } catch (err) {
+      console.error('Failed to reconcile cart owner:', err);
+    }
+  }, [isHydrated, b2bLoading, isB2B, items.length, clearCart]);
 
   // Payments can be confirmed after the customer has left the success page, so the cart is
   // reconciled on the next load. The cart is cleared only if it still holds the cart id that was paid.
