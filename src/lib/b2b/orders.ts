@@ -39,6 +39,7 @@ import type {
   B2bCustomerDocumentView,
   B2bCustomerOrderDetail,
   B2bCustomerOrderSummary,
+  B2bOrderLineSnapshot,
   Paginated,
 } from '@/types';
 import { recordB2bOrderEvent, recordB2bOrderEventSafe } from './audit';
@@ -271,6 +272,40 @@ async function applyGuardedUpdate(
   }, B2B_INVENTORY_TX_OPTIONS);
 }
 
+/**
+ * Units already debited by the order being edited are available to it again:
+ * the stock check must only cover the extra quantity it would take.
+ */
+export function creditHeldInventory(
+  products: Map<string, PricingProduct>,
+  heldLines: readonly B2bOrderLineSnapshot[]
+): Map<string, PricingProduct> {
+  const credited = new Map(Array.from(products, ([id, p]) => [id, { ...p }]));
+  for (const line of heldLines) {
+    const product = credited.get(line.productId);
+    if (!product || line.preorder || !(line.quantity > 0)) continue;
+    if (line.variant === 'NO_SHRINK') product.noShrinkStock += line.quantity;
+    else product.stock += line.quantity;
+  }
+  return credited;
+}
+
+const REJECTION_REASON: Record<PricingResult['rejections'][number]['reason'], string> = {
+  unavailable: 'no disponible u oculto',
+  no_price: 'sin precio B2B',
+  insufficient_stock: 'sin stock suficiente (márcalo como preventa)',
+};
+
+function describeRejections(
+  rejections: PricingResult['rejections'],
+  products: Map<string, PricingProduct>
+): string {
+  const details = rejections
+    .map((r) => `${products.get(r.productId)?.name ?? r.productId}: ${REJECTION_REASON[r.reason]}`)
+    .join('; ');
+  return `No se puede guardar el pedido. ${details}.`;
+}
+
 export interface ModifyB2bOrderInput {
   orderId: string;
   actor: string;
@@ -306,10 +341,13 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
       data: { inventoryDebited: true, inventoryVersion: { increment: 1 } },
     });
     if (claimed.count !== 1) throw new B2bServiceError('El pedido ha cambiado. Recarga e inténtalo de nuevo.', 409);
-    const products = await loadPricingProducts(parsedLines.lines.map((l) => l.productId), tx);
+    const products = creditHeldInventory(
+      await loadPricingProducts(parsedLines.lines.map((l) => l.productId), tx),
+      order.inventoryDebited ? readOrderItems(order.items) : []
+    );
     const pricing = priceB2bOrder(parsedLines.lines, products, { shippingCostCents: shipping.cents, surchargeRate: surchargeRateFor(order.customer) });
     if (pricing.rejections.length > 0) {
-      throw new B2bServiceError('Hay variantes sin precio o sin stock suficiente. Revisa el pedido.', 422);
+      throw new B2bServiceError(describeRejections(pricing.rejections, products), 422);
     }
 
     // Only variants whose stocked quantity changed touch the inventory; legacy

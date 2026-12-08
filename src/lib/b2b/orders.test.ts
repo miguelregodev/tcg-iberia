@@ -214,6 +214,44 @@ describe('modifyB2bOrder', () => {
     expect(eventTypes()).toEqual(['ORDER_MODIFIED']);
   });
 
+  it('counts units already held by the order and skips pre-order lines when adding a product', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order({
+      inventoryDebited: true,
+      items: [
+        { productId: 'held', name: 'Held', quantity: 3, unitPriceEur: 100, lineTotal: 300 },
+        { productId: 'pre', name: 'Pre', quantity: 4, unitPriceEur: 100, lineTotal: 400, preorder: true },
+      ],
+    }));
+    const product = (id: string, stock: number) => ({ id, name: id, slug: id, language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock, noShrinkStock: 0, visible: true });
+    // This order took the last 3 "held" units; "pre" has never had stock.
+    mocks.db.product.findMany.mockResolvedValue([product('held', 0), product('pre', 0), product('new', 5)]);
+
+    await modifyB2bOrder({
+      orderId: 'o1',
+      actor: 'admin:x@y.z',
+      rawItems: [
+        { productId: 'held', quantity: 3 },
+        { productId: 'pre', quantity: 4, preorder: true },
+        { productId: 'new', quantity: 1 },
+      ],
+      rawShippingCost: 0,
+    });
+
+    const stockUpdates = mocks.db.product.updateMany.mock.calls.map((c) => c[0].where.id);
+    expect(stockUpdates).toEqual(['new']);
+  });
+
+  it('names the product and reason when a stocked line exceeds the available stock', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order({ inventoryDebited: true }));
+    mocks.db.product.findMany.mockResolvedValue([
+      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock: 0, noShrinkStock: 0, visible: true },
+    ]);
+
+    await expect(
+      modifyB2bOrder({ orderId: 'o1', actor: 'a', rawItems: [{ productId: 'p1', quantity: 2 }], rawShippingCost: 0 })
+    ).rejects.toThrow(/Box: sin stock suficiente/);
+  });
+
   it('rejects orders that are already shipped', async () => {
     mocks.db.b2bOrder.findUnique.mockResolvedValue(order({ fulfillmentStatus: 'SHIPPED' }));
 
