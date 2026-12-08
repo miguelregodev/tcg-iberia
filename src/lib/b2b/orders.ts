@@ -63,7 +63,7 @@ import {
   type PricingProduct,
   type PricingResult,
 } from './pricing';
-import { customerToSnapshot, readCustomerSnapshot, readOrderItems } from './snapshots';
+import { customerToSnapshot, readCustomerOrderItems, readCustomerSnapshot, readOrderItems } from './snapshots';
 import { sendB2bOrderShippedEmail } from './emails';
 import { getB2bAppUrl } from './app-url';
 import { B2B_EQUIVALENCE_SURCHARGE_RATE } from './company';
@@ -198,6 +198,7 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
         lines: pricing.items.length,
         total: pricing.total,
         initialStatus: input.initialStatus,
+        ...(pricing.items.some((i) => i.preorder) && { preorderLines: pricing.items.filter((i) => i.preorder).length }),
         ...(pricing.rejections.length > 0 && { rejectedLines: pricing.rejections.length }),
       });
       if (input.internalNotes) {
@@ -292,7 +293,7 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
   });
   assertRule(canModifyOrder(order, documents));
 
-  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true });
+  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true, allowPreorder: true });
   if (parsedLines.errors.length > 0) throw new B2bServiceError(parsedLines.errors[0], 422);
   const shipping = parseShippingCost(input.rawShippingCost);
   if ('error' in shipping) throw new B2bServiceError(shipping.error, 422);
@@ -608,7 +609,7 @@ export async function sendB2bShippingNotification(input: {
       shippingProvider: order.shippingProvider,
       trackingNumber: order.trackingNumber,
       orderUrl: input.orderUrl,
-      items: readOrderItems(order.items),
+      items: readCustomerOrderItems(order.items),
     });
     await db.b2bOrder.update({
       where: { id: order.id },
@@ -792,7 +793,7 @@ export function toCustomerOrderDetail(order: B2bOrder, docs: readonly DocLite[])
   const issued = docs.filter((d) => d.status === 'ISSUED');
   return {
     ...toCustomerSummary(order, docs),
-    items: readOrderItems(order.items),
+    items: readCustomerOrderItems(order.items),
     customer: readCustomerSnapshot(order.customerSnapshot),
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discountTotal),

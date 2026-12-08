@@ -166,6 +166,11 @@ export interface B2bOrderLineSnapshot {
   discountAmountEur?: number;
   vatRate?: number;
   lineTotal: number;
+  /**
+   * Admin-only pre-order line for incoming stock: skips the stock check and is
+   * never debited from or restored to inventory. Not exposed to customers.
+   */
+  preorder?: boolean;
 }
 
 /** Customer data frozen on the order at creation time. */

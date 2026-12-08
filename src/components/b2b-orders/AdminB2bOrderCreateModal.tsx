@@ -32,6 +32,11 @@ import { SearchableSelect, type SearchableOption } from './SearchableSelect';
 /** Mirrors normalizeManualDocumentNumber() in src/lib/b2b/order-numbers.ts (server re-validates). */
 const DOCUMENT_NUMBER_RE = /^[A-Z0-9][A-Z0-9-]{2,49}$/;
 const DOCUMENT_PREFIX = { INVOICE: 'FAC', PROFORMA: 'PRO', QUOTATION: 'PRES' } as const;
+const REJECTION_LABEL = {
+  no_price: 'sin precio B2B',
+  insufficient_stock: 'sin stock suficiente; márcalo como preventa',
+  unavailable: 'no disponible',
+} as const;
 
 type Notify = (type: 'success' | 'error', message: string) => void;
 
@@ -69,11 +74,12 @@ interface DraftLine {
   product: ProductOption;
   quantity: string;
   discountPercent: string;
+  preorder: boolean;
 }
 
 interface PreviewResult {
   items: B2bOrderLineSnapshot[];
-  rejections: Array<{ productId: string; reason: 'unavailable' | 'no_price' }>;
+  rejections: Array<{ productId: string; reason: 'unavailable' | 'no_price' | 'insufficient_stock' }>;
   subtotal: number;
   discountTotal: number;
   shippingCost: number;
@@ -177,7 +183,6 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
         .map((p) => ({
           value: b2bLineKey(p.id, p.variant),
           label: `${p.name} - ${B2B_VARIANT_LABEL[p.variant]}`,
-          disabled: p.stock <= 0,
           keywords: `${p.sku} ${p.language}`,
           data: p,
         })),
@@ -188,9 +193,11 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
     setLines((prev) =>
       prev.some((l) => b2bLineKey(l.product.id, l.product.variant) === b2bLineKey(p.id, p.variant))
         ? prev.map((l) =>
-            b2bLineKey(l.product.id, l.product.variant) === b2bLineKey(p.id, p.variant) ? { ...l, quantity: String(Math.min(999, p.stock, (Number(l.quantity) || 0) + 1)) } : l
+            b2bLineKey(l.product.id, l.product.variant) === b2bLineKey(p.id, p.variant)
+              ? { ...l, quantity: String(Math.min(999, l.preorder ? 999 : p.stock, (Number(l.quantity) || 0) + 1)) }
+              : l
           )
-        : [...prev, { product: p, quantity: '1', discountPercent: '' }]
+        : [...prev, { product: p, quantity: '1', discountPercent: '', preorder: p.stock <= 0 }]
     );
   };
 
@@ -204,6 +211,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
         variant: l.product.variant,
         quantity: Number(l.quantity),
         discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
+        preorder: l.preorder,
       })),
     [lines]
   );
@@ -250,7 +258,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
   }, [payloadItems, shippingCost, lines.length, customer?.id]);
 
   const rejectedNames = (preview?.rejections ?? []).map(
-    (r) => `${lines.find((l) => l.product.id === r.productId)?.product.name ?? r.productId} (${r.reason === 'no_price' ? 'sin precio B2B' : 'no disponible'})`
+    (r) => `${lines.find((l) => l.product.id === r.productId)?.product.name ?? r.productId} (${REJECTION_LABEL[r.reason] ?? 'no disponible'})`
   );
 
   const documentNumberValid = DOCUMENT_NUMBER_RE.test(documentNumber.trim());
@@ -417,7 +425,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
           <SearchableSelect
             id="b2b-create-product"
             label="Añadir producto"
-            hint="Solo se muestran productos con precio B2B. Escribe para filtrar por nombre o referencia."
+            hint="Solo se muestran productos con precio B2B. Los productos sin stock se añaden como preventa (no descuentan inventario)."
             placeholder="Selecciona o busca…"
             options={productOptions}
             loading={productsLoading}
@@ -428,7 +436,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                 <span className="min-w-0">
                   <span className="block truncate text-text-primary">{o.label}</span>
                   <span className="block text-xs text-text-muted truncate">
-                    Ref. {o.data.sku} · Stock {o.data.stock}
+                    Ref. {o.data.sku} · {o.data.stock > 0 ? `Stock ${o.data.stock}` : 'Sin stock (preventa)'}
                     {lines.some((l) => b2bLineKey(l.product.id, l.product.variant) === o.value) && ' · ya añadido (+1)'}
                   </span>
                 </span>
@@ -449,6 +457,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                     <th scope="col" className="py-2 px-2 text-right">P. unit.</th>
                     <th scope="col" className="py-2 px-2 text-right">Cantidad</th>
                     <th scope="col" className="py-2 px-2 text-right">Dto. %</th>
+                    <th scope="col" className="py-2 px-2 text-center">Preventa</th>
                     <th scope="col" className="py-2"><span className="sr-only">Quitar</span></th>
                   </tr>
                 </thead>
@@ -457,7 +466,9 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                     <tr key={b2bLineKey(l.product.id, l.product.variant)}>
                       <td className="py-2 pr-2">
                         <div className="text-text-primary truncate max-w-[24rem]">{l.product.name} - {B2B_VARIANT_LABEL[l.product.variant]}</div>
-                        <div className="text-xs text-text-muted">Ref. {l.product.sku}</div>
+                        <div className="text-xs text-text-muted">
+                          Ref. {l.product.sku} · {l.preorder ? 'Preventa: no descuenta stock' : `Stock ${l.product.stock}`}
+                        </div>
                       </td>
                       <td className="py-2 px-2 text-right font-mono text-text-secondary">
                         {l.product.unitPriceEur === null ? '—' : eurFmt.format(l.product.unitPriceEur)}
@@ -468,7 +479,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                           id={`qty-${b2bLineKey(l.product.id, l.product.variant)}`}
                           type="number"
                           min={1}
-                          max={Math.min(999, l.product.stock)}
+                          max={l.preorder ? 999 : Math.min(999, l.product.stock)}
                           step={1}
                           inputMode="numeric"
                           className={`${inputClass} w-24 text-right`}
@@ -489,6 +500,15 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                           className={`${inputClass} w-24 text-right`}
                           value={l.discountPercent}
                           onChange={(e) => updateLine(b2bLineKey(l.product.id, l.product.variant), { discountPercent: e.target.value })}
+                        />
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-premium-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
+                          aria-label={`Preventa de ${l.product.name} (no descuenta stock)`}
+                          checked={l.preorder}
+                          onChange={(e) => updateLine(b2bLineKey(l.product.id, l.product.variant), { preorder: e.target.checked })}
                         />
                       </td>
                       <td className="py-2 pl-2 text-right">

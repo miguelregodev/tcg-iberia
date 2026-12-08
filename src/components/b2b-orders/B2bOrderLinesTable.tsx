@@ -61,6 +61,11 @@ export function B2bOrderLinesTable({ items, totals, showImages = false }: B2bOrd
                         {b2bLineDescription(it)}
                       </div>
                       {it.sku && <div className="text-xs text-text-muted truncate">Ref. {it.sku}</div>}
+                      {it.preorder && (
+                        <span className="mt-0.5 inline-block rounded border border-warning/40 px-1.5 text-xs text-warning">
+                          Preventa · no descuenta stock
+                        </span>
+                      )}
                     </div>
                   </div>
                 </td>

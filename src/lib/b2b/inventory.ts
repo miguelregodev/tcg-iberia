@@ -7,6 +7,7 @@ interface InventoryLine {
   productId: string;
   variant?: B2bProductVariant | null;
   quantity: number;
+  preorder?: boolean;
 }
 
 export async function auditInventoryAdjustment(
@@ -26,7 +27,10 @@ export async function auditInventoryAdjustment(
   }
 }
 
-/** Conditional updates re-check stock after acquiring PostgreSQL's row lock. */
+/**
+ * Conditional updates re-check stock after acquiring PostgreSQL's row lock.
+ * Pre-order lines are skipped in both directions: they were never debited.
+ */
 export async function changeB2bInventory(
   tx: Prisma.TransactionClient,
   lines: InventoryLine[],
@@ -35,7 +39,7 @@ export async function changeB2bInventory(
   orderId: string,
 ): Promise<void> {
   // Consistent product ordering prevents deadlocks for overlapping multi-line orders.
-  const sorted = [...lines].sort((a, b) => a.productId.localeCompare(b.productId));
+  const sorted = lines.filter((line) => !line.preorder).sort((a, b) => a.productId.localeCompare(b.productId));
   for (const line of sorted) {
     if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
       throw new B2bServiceError('Cantidad de inventario inválida.', 422);

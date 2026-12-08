@@ -38,7 +38,7 @@ import { getB2bDocumentObject, headB2bDocumentObject, putB2bDocumentObject } fro
 import { recordB2bOrderEvent, recordB2bOrderEventSafe } from './audit';
 import { canModifyOrder, getDocumentEligibility } from './order-status';
 import { B2bServiceError } from './errors';
-import { customerToSnapshot, readCustomerSnapshot, readOrderItems } from './snapshots';
+import { customerToSnapshot, readCustomerOrderItems, readCustomerSnapshot } from './snapshots';
 import { fromCents, toCents } from './pricing';
 import { sendB2bDocumentEmail } from './emails';
 
@@ -173,7 +173,7 @@ export function buildDocumentPayload(input: {
     },
     customer: customerToSnapshot(input.customer),
     shippingAddress: orderSnapshot.shippingAddress || input.customer.shippingAddress,
-    items: readOrderItems(order.items).map((i) => ({
+    items: readCustomerOrderItems(order.items).map((i) => ({
       ...i,
       quantity: i.quantity * sign,
       discountAmountEur: neg(i.discountAmountEur ?? 0),

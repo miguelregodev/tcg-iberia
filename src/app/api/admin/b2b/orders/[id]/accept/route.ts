@@ -26,7 +26,7 @@ import { acceptB2bOrder } from '@/lib/b2b/orders';
 import { issueB2bDocument } from '@/lib/b2b/documents';
 import { sendB2bOrderAcceptedEmail } from '@/lib/b2b/emails';
 import { recordB2bOrderEventSafe } from '@/lib/b2b/audit';
-import { readOrderItems } from '@/lib/b2b/snapshots';
+import { readCustomerOrderItems } from '@/lib/b2b/snapshots';
 import { B2B_INVOICE_VALIDITY_HOURS } from '@/lib/b2b/company';
 import { normalizeManualDocumentNumber } from '@/lib/b2b/order-numbers';
 import { B2bServiceError, b2bErrorResponse, readJsonBody } from '@/lib/b2b/errors';
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
             customerCompany: order.customer.companyName,
             customerEmail: order.customer.email,
             contactName: order.customer.contactName,
-            items: readOrderItems(order.items),
+            items: readCustomerOrderItems(order.items),
             subtotal: Number(order.subtotal),
             ivaAmount: Number(order.ivaAmount),
             shippingCost: Number(order.shippingCost),

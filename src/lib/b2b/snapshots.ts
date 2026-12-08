@@ -45,7 +45,13 @@ export function readOrderItems(json: unknown): B2bOrderLineSnapshot[] {
       discountAmountEur: num(r.discountAmountEur),
       vatRate: r.vatRate === undefined ? undefined : num(r.vatRate),
       lineTotal: num(r.lineTotal),
+      ...(r.preorder === true && { preorder: true }),
     }));
+}
+
+/** Order lines without admin-only flags, for customer views and issued documents. */
+export function readCustomerOrderItems(json: unknown): B2bOrderLineSnapshot[] {
+  return readOrderItems(json).map(({ preorder: _preorder, ...item }) => item);
 }
 
 export function readCustomerSnapshot(json: unknown): B2bCustomerSnapshot {

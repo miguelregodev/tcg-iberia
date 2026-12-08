@@ -70,6 +70,7 @@ interface CatalogProduct {
   sku: string;
   language: string;
   unitPriceEur: number | null;
+  stock: number;
 }
 
 interface EditLine {
@@ -79,6 +80,7 @@ interface EditLine {
   sku: string;
   quantity: string;
   discountPercent: string;
+  preorder: boolean;
 }
 
 interface ResendResult {
@@ -333,6 +335,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
         sku: i.sku ?? '',
         quantity: String(i.quantity),
         discountPercent: i.discountPercent ? String(i.discountPercent) : '',
+        preorder: i.preorder === true,
       }))
     );
     setEditShipping(String(order.shippingCost));
@@ -359,7 +362,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
           )
         : [
             ...prev,
-            { productId: p.id, variant: p.variant, name: p.name, sku: p.sku, quantity: '1', discountPercent: '' },
+            { productId: p.id, variant: p.variant, name: p.name, sku: p.sku, quantity: '1', discountPercent: '', preorder: p.stock <= 0 },
           ]
     );
 
@@ -392,6 +395,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
           variant: l.variant,
           quantity: Number(l.quantity),
           discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
+          preorder: l.preorder,
         })),
         shippingCost: editShippingValue,
       },
@@ -960,6 +964,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                       <th scope="col" className="py-1 pr-2 font-normal">Producto</th>
                       <th scope="col" className="py-1 pr-2 font-normal">Cantidad</th>
                       <th scope="col" className="py-1 pr-2 font-normal">Descuento %</th>
+                      <th scope="col" className="py-1 pr-2 font-normal text-center">Preventa</th>
                       <th scope="col" className="py-1 font-normal"><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
@@ -999,6 +1004,15 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                             onChange={(e) => updateEditLine(b2bLineKey(l.productId, l.variant), { discountPercent: e.target.value })}
                           />
                         </td>
+                        <td className="py-2 pr-2 text-center">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 accent-premium-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
+                            aria-label={`Preventa de ${l.name} (no descuenta stock)`}
+                            checked={l.preorder}
+                            onChange={(e) => updateEditLine(b2bLineKey(l.productId, l.variant), { preorder: e.target.checked })}
+                          />
+                        </td>
                         <td className="py-2 text-right">
                           <button
                             type="button"
@@ -1018,7 +1032,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
               <SearchableSelect
                 id="b2b-edit-product"
                 label="Añadir producto"
-                hint="Solo se muestran productos con precio B2B. Los precios se recalculan con el catálogo actual."
+                hint="Solo se muestran productos con precio B2B. Los precios se recalculan con el catálogo actual. Marca «Preventa» para añadir productos sin stock (no descuentan inventario)."
                 placeholder="Selecciona o busca…"
                 options={catalogOptions}
                 loading={catalogLoading}
@@ -1027,7 +1041,9 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                 renderOption={(o) => (
                   <span className="flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate text-text-primary">{o.data.name}</span>
-                    <span className="shrink-0 font-mono text-xs text-text-secondary">{o.data.sku}</span>
+                    <span className="shrink-0 font-mono text-xs text-text-secondary">
+                      {o.data.sku} · {o.data.stock > 0 ? `Stock ${o.data.stock}` : 'Sin stock'}
+                    </span>
                   </span>
                 )}
               />

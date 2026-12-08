@@ -42,6 +42,8 @@ export interface OrderLineInput {
   quantity: number;
   /** 0–100, max 2 decimals. Only honoured for admin-created orders. */
   discountPercent: number;
+  /** Admin-only: pre-order for incoming stock (no stock check, no inventory debit). */
+  preorder?: boolean;
 }
 
 export type PricingRejectionReason = 'unavailable' | 'no_price' | 'insufficient_stock';
@@ -73,7 +75,7 @@ function hasAtMostTwoDecimals(value: number): boolean {
  */
 export function parseOrderLines(
   raw: unknown,
-  opts: { strict: boolean; allowDiscount: boolean }
+  opts: { strict: boolean; allowDiscount: boolean; allowPreorder?: boolean }
 ): { lines: OrderLineInput[]; errors: string[] } {
   const errors: string[] = [];
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -119,6 +121,15 @@ export function parseOrderLines(
       discountPercent = d;
     }
 
+    let preorder = false;
+    if (opts.allowPreorder && r.preorder !== undefined && r.preorder !== null) {
+      if (typeof r.preorder !== 'boolean') {
+        errors.push(`${label}: el indicador de preventa no es válido.`);
+        return;
+      }
+      preorder = r.preorder;
+    }
+
     const key = b2bLineKey(productId, variant);
     const prev = merged.get(key);
     if (prev) {
@@ -134,7 +145,7 @@ export function parseOrderLines(
       merged.set(key, { ...prev, quantity: quantitySum });
       return;
     }
-    merged.set(key, { productId, variant, quantity, discountPercent });
+    merged.set(key, { productId, variant, quantity, discountPercent, ...(preorder && { preorder: true }) });
   });
 
   const lines = Array.from(merged.values());
@@ -190,7 +201,11 @@ export function priceB2bOrder(
       continue;
     }
 
-    if (!Number.isInteger(line.quantity) || line.quantity < 1 || !Number.isInteger(selected.stock) || selected.stock < line.quantity) {
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+      rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
+      continue;
+    }
+    if (!line.preorder && (!Number.isInteger(selected.stock) || selected.stock < line.quantity)) {
       rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
       continue;
     }
@@ -216,6 +231,7 @@ export function priceB2bOrder(
       discountAmountEur: fromCents(lineDiscountCents),
       vatRate,
       lineTotal: fromCents(lineCents),
+      ...(line.preorder && { preorder: true }),
     });
   }
 
