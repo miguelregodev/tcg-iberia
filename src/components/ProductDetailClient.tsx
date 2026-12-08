@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { B2BProductDetailClient } from '@/components/B2BProductDetailClient';
 import Link from 'next/link';
 import * as Sentry from '@sentry/nextjs';
 import { Product } from '@/types';
@@ -180,6 +181,8 @@ export function ProductDetailClient({ product, loyaltyEstimate = null }: Product
       });
     }
   }, [inventoryState.isPreorder, product.id, product.name, product.releaseDate]);
+
+  if (isB2B) return <B2BProductDetailClient product={product} />;
 
   return (
     <div className="min-h-screen bg-dark-bg py-8 md:py-16">

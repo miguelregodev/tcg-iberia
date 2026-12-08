@@ -28,6 +28,15 @@ interface ShipmentSummary {
   paymentStatus: PaymentStatus;
 }
 
+interface OrderModification {
+  id: string;
+  createdAt: string;
+  previousItems: OrderItem[];
+  newItems: OrderItem[];
+  previousTotal: number;
+  newTotal: number;
+}
+
 interface Order {
   id: string;
   orderNumber: string;
@@ -41,6 +50,7 @@ interface Order {
   shippingMode: ShippingMode;
   shipmentId: string | null;
   shipment: ShipmentSummary | null;
+  modifications: OrderModification[];
   partyParticipation: {
     partyId: string;
     status: string;
@@ -65,6 +75,10 @@ interface EligibleOrder {
 
 interface ExpandedOrder {
   [key: string]: boolean;
+}
+
+function summarizeItems(items: OrderItem[]): string {
+  return items.map((item) => `${item.quantity}× ${item.name}`).join(', ');
 }
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -480,6 +494,31 @@ export default function PedidosPage() {
               {/* Order Items - Expandable */}
               {expandedOrders[order.id] && (
                 <div className="border-t border-dark-border bg-dark-bgSecondary p-5">
+                  {order.modifications.length > 0 && (
+                    <section aria-labelledby={`modifications-${order.id}`} className="mb-4 rounded-lg border border-dark-border p-3">
+                      <h2 id={`modifications-${order.id}`} className="text-sm font-semibold text-text-primary mb-2">
+                        Modificaciones del pedido
+                      </h2>
+                      <ul className="space-y-3 text-xs text-text-secondary">
+                        {order.modifications.map((modification) => (
+                          <li key={modification.id}>
+                            <p className="font-medium text-text-primary">
+                              {new Date(modification.createdAt).toLocaleDateString('es-ES', {
+                                year: 'numeric',
+                                month: 'long',
+                                day: 'numeric',
+                              })}
+                            </p>
+                            <p>Antes: {summarizeItems(modification.previousItems)}</p>
+                            <p>Ahora: {summarizeItems(modification.newItems)}</p>
+                            <p>
+                              Total: {modification.previousTotal.toFixed(2)} € → {modification.newTotal.toFixed(2)} €
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
                   {order.partyParticipation && (
                     <Link
                       href={`/parties/${order.partyParticipation.partyId}`}

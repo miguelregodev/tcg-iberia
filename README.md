@@ -75,14 +75,21 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### B2B final invoices
+
+New final invoice PDFs show the customer's business name, tax ID and billing
+address, without contact details or a separate shipping address. When the
+billing address is empty, the customer's shipping address is used as the
+billing address. Already stored PDFs remain unchanged, including those
+recovered during a retry.
+
 ### B2B Email Campaigns
 
 Open **B2B > Campañas B2B** to select subscribed customers, compose a message
 with paragraphs/bold/links, feature catalog products, preview and confirm sending.
 The optional Excel attachment contains every visible catalog product with a positive
-B2B price (the same products B2B customers can order). Its only columns are Product, Language and
-B2B Price (excl. VAT). Prices reuse `b2bNetPrice(b2bPrice)`; accessories have language
-`N/A`. The workbook is generated in memory at dispatch time, never stored.
+B2B price (the same products B2B customers can order). Its only columns are Product and
+B2B Price (excl. VAT). Prices reuse `b2bNetPrice(b2bPrice)`. The workbook is generated in memory at dispatch time, never stored.
 
 **Setup**
 
@@ -199,6 +206,51 @@ npm run prisma:migrate   # Run database migrations
 npm run prisma:studio    # Open Prisma Studio
 npm run lint             # Lint code
 ```
+
+## B2B Sealed / No Shrink inventory
+
+- `Product.stock` remains the physical Sealed pool shared by B2C, live opening,
+  and B2B Sealed. It is not copied into another inventory.
+- `Product.noShrinkStock` is an independent, B2B-only pool.
+  `b2bPrice` prices Sealed; `b2bPriceNoShrink` prices No Shrink. Both retain the
+  existing stored-price-to-net conversion (`b2bNetPrice`); VAT and shipping rules
+  are unchanged. Only a positive configured price **and** positive variant stock
+  make a variant purchasable.
+- New B2B orders deduct stock atomically on submission, including pending
+  requests/quotations. Edits release old quantities and acquire new ones in the
+  same transaction. Cancellation/rejection releases a new order's inventory
+  exactly once. Returns/refunds do not automatically restock: inspect returned
+  goods and adjust the appropriate variant in administration.
+- Legacy orders have `inventoryDebited=false`; cancelling them never creates
+  inventory. Legacy cart/order lines without a variant read as `SEALED`.
+  Existing order JSON and issued documents are not rewritten.
+- Admin inventory adjustments and B2B order movements are recorded in
+  `B2bInventoryMovement`. Product IDs remain in this audit trail after catalog
+  deletion. The admin product table and form expose both stock quantities.
+- The authenticated Excel export has Product, Language, Variant and numeric
+  B2B Price (excl. VAT) columns, one row per configured positive variant price
+  (including out-of-stock variants).
+
+### Deployment
+
+Back up the database, then run `npm run prisma:migrate` and
+`npm run prisma:generate` before deploying the new application. The additive
+`20261204130000_b2b_no_shrink_inventory` migration preserves all Sealed stock and
+historical orders; all existing No Shrink quantities start at **zero** with no
+configured price. Administrators must explicitly configure/restock No Shrink.
+Do not run a database reset or copy Sealed stock into No Shrink.
+
+No new production environment variables are required. The Sealed nonnegative
+constraint is installed `NOT VALID` to preserve any legacy negative rows while
+rejecting future negative writes. Inspect/correct any such rows against physical
+inventory before separately validating `Product_stock_nonnegative`.
+
+For PostgreSQL integration tests, apply migrations to a disposable local
+database named `b2b_variants_test`, then set `B2B_TEST_DATABASE_URL` to its
+`postgresql://...@127.0.0.1:<port>/b2b_variants_test` URL and run
+`npm test -- src/lib/b2b/inventory.integration.test.ts`. These tests create and
+clean up their own fixtures; without that variable they are skipped. Never
+point integration tests at production.
 
 ## Design
 

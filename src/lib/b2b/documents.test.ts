@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodePDFRawStream, PDFArray, PDFDocument, PDFHexString, PDFRawStream } from 'pdf-lib';
 
 const mocks = vi.hoisted(() => {
   const db = {
@@ -94,6 +95,23 @@ function makeOrder(over: Record<string, unknown> = {}) {
   };
 }
 
+async function readPdfText(pdf: Uint8Array): Promise<string> {
+  const document = await PDFDocument.load(pdf);
+  return document.getPages().flatMap((page) => {
+    const contents = page.node.Contents();
+    if (!contents) throw new Error('Missing PDF page contents');
+    const streams = contents instanceof PDFArray
+      ? Array.from({ length: contents.size() }, (_, i) => contents.lookup(i, PDFRawStream))
+      : [contents];
+    return streams.flatMap((stream) => {
+      if (!(stream instanceof PDFRawStream)) throw new Error('Unexpected PDF content stream');
+      const operators = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+      return [...operators.matchAll(/<([0-9A-Fa-f]+)>\s*Tj\b/g)]
+        .map((match) => PDFHexString.of(match[1]).decodeText());
+    });
+  }).join('\n');
+}
+
 let createdDoc: Record<string, unknown> | null;
 
 beforeEach(() => {
@@ -171,6 +189,94 @@ describe('document payload & PDF', () => {
     const plain = buildDocumentPayload({ type: 'INVOICE', number: 'FAC-2', issuedAt: new Date(), order: makeOrder() as never, customer });
     expect(plain.equivalenceSurcharge).toBeNull();
   });
+
+  it('shows only business fiscal details for the recipient on final invoices', async () => {
+    const invoiceCustomer = {
+      ...customer,
+      companyName: 'Comercializacion de Juegos Ibericos Sociedad Limitada',
+      contactName: 'Nombre Persona Privada',
+      email: 'contacto@ejemplo.test',
+      phone: '699111222',
+      billingAddress: 'Calle Fiscal 12\n28001 Madrid',
+    };
+    const payload = buildDocumentPayload({
+      type: 'INVOICE',
+      number: 'FAC-1',
+      issuedAt: new Date('2026-11-19T17:30:45Z'),
+      order: makeOrder({
+        customerSnapshot: { ...invoiceCustomer, shippingAddress: 'Nombre del Destinatario\nCalle Envio 99' },
+      }) as never,
+      customer: invoiceCustomer,
+    });
+    const text = await readPdfText(await generateB2bDocumentPdf(payload));
+
+    expect(text).toContain(invoiceCustomer.companyName);
+    expect(text).toContain(`NIF/CIF: ${invoiceCustomer.vatNumber}`);
+    expect(text).toContain('Calle Fiscal 12');
+    expect(text).toContain('28001 Madrid');
+    expect(text).not.toContain(invoiceCustomer.contactName);
+    expect(text).not.toContain(invoiceCustomer.email);
+    expect(text).not.toContain(invoiceCustomer.phone);
+    expect(text).not.toContain('Dirección de envío');
+    expect(text).not.toContain('Nombre del Destinatario');
+    expect(text).not.toContain('Calle Envio 99');
+  });
+
+  it('keeps the business legal name when it matches the contact name', async () => {
+    const legalName = 'Nombre Legal Singular';
+    const payload = buildDocumentPayload({
+      type: 'INVOICE',
+      number: 'FAC-1',
+      issuedAt: new Date('2026-11-19T17:30:45Z'),
+      order: makeOrder() as never,
+      customer: { ...customer, companyName: legalName, contactName: legalName },
+    });
+    const text = await readPdfText(await generateB2bDocumentPdf(payload));
+
+    expect(text.split('\n').filter((line) => line === legalName)).toEqual([legalName]);
+  });
+
+  it.each([null, '   '])('uses the customer shipping address as the billing fallback when billing is %s', async (billingAddress) => {
+    const payload = buildDocumentPayload({
+      type: 'INVOICE',
+      number: 'FAC-1',
+      issuedAt: new Date('2026-11-19T17:30:45Z'),
+      order: makeOrder() as never,
+      customer: { ...customer, billingAddress, shippingAddress: 'Calle fiscal por defecto 123' },
+    });
+    const text = await readPdfText(await generateB2bDocumentPdf(payload));
+
+    expect(text).toContain('Calle fiscal por defecto 123');
+    expect(text).not.toContain('Dirección de envío');
+  });
+
+  it.each(['PROFORMA', 'QUOTATION', 'CORRECTIVE_INVOICE'] as const)(
+    'keeps contact and shipping details on %s documents',
+    async (type) => {
+      const documentCustomer = {
+        ...customer,
+        contactName: 'Persona Singular',
+        email: 'ana@test.invalid',
+        phone: '612345678',
+      };
+      const payload = buildDocumentPayload({
+        type,
+        number: 'DOC-1',
+        issuedAt: new Date('2026-11-19T17:30:45Z'),
+        order: makeOrder({
+          customerSnapshot: { ...documentCustomer, shippingAddress: 'Entrega Singular 42' },
+        }) as never,
+        customer: documentCustomer,
+      });
+      const text = await readPdfText(await generateB2bDocumentPdf(payload));
+
+      expect(text).toContain(documentCustomer.contactName);
+      expect(text).toContain(documentCustomer.email);
+      expect(text).toContain(documentCustomer.phone);
+      expect(text).toContain('Dirección de envío');
+      expect(text).toContain('Entrega Singular 42');
+    }
+  );
 
   it('corrective invoices negate every amount and reference the original', () => {
     const payload = buildDocumentPayload({

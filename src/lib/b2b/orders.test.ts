@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => {
     b2bDocument: { findMany: vi.fn() },
     b2bOrderEvent: { create: vi.fn() },
     sequence: { update: vi.fn() },
-    product: { findMany: vi.fn() },
+    product: { findMany: vi.fn(), updateMany: vi.fn() },
+    b2bInventoryMovement: { create: vi.fn(), createMany: vi.fn() },
     $transaction: vi.fn(),
   };
   return { db, shippedEmail: vi.fn(), captureException: vi.fn() };
@@ -53,6 +54,8 @@ function order(over: Record<string, unknown> = {}) {
     status: 'ACCEPTED',
     paymentStatus: 'PENDING',
     fulfillmentStatus: 'PENDING',
+    inventoryDebited: false,
+    inventoryVersion: 0,
     items: [{ productId: 'p1', name: 'Box', quantity: 1, unitPriceEur: 10, lineTotal: 10 }],
     customerSnapshot: customer,
     subtotal: 10,
@@ -79,6 +82,7 @@ beforeEach(() => {
   mocks.db.b2bOrder.updateMany.mockResolvedValue({ count: 1 });
   mocks.db.b2bOrder.findUniqueOrThrow.mockImplementation(async () => order());
   mocks.db.b2bDocument.findMany.mockResolvedValue([]);
+  mocks.db.product.updateMany.mockResolvedValue({ count: 1 });
 });
 
 const lastUpdate = () => mocks.db.b2bOrder.updateMany.mock.calls.at(-1)![0];
@@ -87,7 +91,7 @@ const eventTypes = () => mocks.db.b2bOrderEvent.create.mock.calls.map((c) => c[0
 describe('createB2bOrder', () => {
   it('persists server-priced snapshots and an admin audit event', async () => {
     mocks.db.product.findMany.mockResolvedValue([
-      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, visible: true },
+      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock: 10, noShrinkStock: 0, visible: true },
     ]);
     mocks.db.sequence.update.mockResolvedValue({ value: 3 });
     mocks.db.b2bOrder.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'new', ...data }));
@@ -124,7 +128,7 @@ describe('createB2bOrder', () => {
 
   it('freezes Recargo de Equivalencia for customers under that regime', async () => {
     mocks.db.product.findMany.mockResolvedValue([
-      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, visible: true },
+      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock: 10, noShrinkStock: 0, visible: true },
     ]);
     mocks.db.sequence.update.mockResolvedValue({ value: 4 });
     mocks.db.b2bOrder.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'new', ...data }));
@@ -194,7 +198,7 @@ describe('modifyB2bOrder', () => {
   it('reprices lines from the current catalog and records ORDER_MODIFIED', async () => {
     mocks.db.b2bOrder.findUnique.mockResolvedValue(order());
     mocks.db.product.findMany.mockResolvedValue([
-      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, visible: true },
+      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock: 10, noShrinkStock: 0, visible: true },
     ]);
 
     await modifyB2bOrder({
@@ -204,10 +208,48 @@ describe('modifyB2bOrder', () => {
       rawShippingCost: 5,
     });
 
-    const data = lastUpdate().data;
+    const data = mocks.db.b2bOrder.update.mock.calls.at(-1)![0].data;
     expect(data.items[0]).toMatchObject({ productId: 'p1', quantity: 2, unitPriceEur: 100, lineTotal: 200 });
     expect(data).toMatchObject({ subtotal: 200, shippingCost: 5 });
     expect(eventTypes()).toEqual(['ORDER_MODIFIED']);
+  });
+
+  it('counts units already held by the order and skips pre-order lines when adding a product', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order({
+      inventoryDebited: true,
+      items: [
+        { productId: 'held', name: 'Held', quantity: 3, unitPriceEur: 100, lineTotal: 300 },
+        { productId: 'pre', name: 'Pre', quantity: 4, unitPriceEur: 100, lineTotal: 400, preorder: true },
+      ],
+    }));
+    const product = (id: string, stock: number) => ({ id, name: id, slug: id, language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock, noShrinkStock: 0, visible: true });
+    // This order took the last 3 "held" units; "pre" has never had stock.
+    mocks.db.product.findMany.mockResolvedValue([product('held', 0), product('pre', 0), product('new', 5)]);
+
+    await modifyB2bOrder({
+      orderId: 'o1',
+      actor: 'admin:x@y.z',
+      rawItems: [
+        { productId: 'held', quantity: 3 },
+        { productId: 'pre', quantity: 4, preorder: true },
+        { productId: 'new', quantity: 1 },
+      ],
+      rawShippingCost: 0,
+    });
+
+    const stockUpdates = mocks.db.product.updateMany.mock.calls.map((c) => c[0].where.id);
+    expect(stockUpdates).toEqual(['new']);
+  });
+
+  it('names the product and reason when a stocked line exceeds the available stock', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order({ inventoryDebited: true }));
+    mocks.db.product.findMany.mockResolvedValue([
+      { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock: 0, noShrinkStock: 0, visible: true },
+    ]);
+
+    await expect(
+      modifyB2bOrder({ orderId: 'o1', actor: 'a', rawItems: [{ productId: 'p1', quantity: 2 }], rawShippingCost: 0 })
+    ).rejects.toThrow(/Box: sin stock suficiente/);
   });
 
   it('rejects orders that are already shipped', async () => {
@@ -237,12 +279,13 @@ describe('payment management', () => {
       paidAt: new Date('2026-11-18T12:00:00Z'),
     });
     const { where, data } = lastUpdate();
-    expect(where).toEqual({ id: 'o1', status: 'ACCEPTED', paymentStatus: 'PENDING', fulfillmentStatus: 'PENDING' });
+    expect(where).toEqual({ id: 'o1', status: 'ACCEPTED', paymentStatus: 'PENDING', fulfillmentStatus: 'PENDING', inventoryVersion: 0 });
     expect(data).toEqual({
       paymentStatus: 'PAID',
       paidAt: new Date('2026-11-18T12:00:00Z'),
       paymentMethod: 'Transferencia bancaria',
       paymentReference: 'TRX-1',
+      inventoryVersion: { increment: 1 },
     });
     expect(eventTypes()).toEqual(['PAYMENT_STATUS_CHANGED']);
   });

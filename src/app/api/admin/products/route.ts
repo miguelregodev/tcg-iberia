@@ -1,5 +1,9 @@
 import { db } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
+import { parseB2bPrice, parseStock } from '@/lib/b2b/product-input';
+import { auditInventoryAdjustment } from '@/lib/b2b/inventory';
+import { getAdminActor } from '@/lib/b2b/admin-auth';
+import { b2bErrorResponse } from '@/lib/b2b/errors';
 
 function isAuthenticated(request: NextRequest): boolean {
   const cookie = request.cookies.get('tcg_admin_auth');
@@ -36,7 +40,8 @@ export async function POST(request: NextRequest) {
       .replace(/[^\w\s-]/g, '')
       .replace(/\s+/g, '-');
 
-    const product = await db.product.create({
+    const product = await db.$transaction(async (tx) => {
+    const created = await tx.product.create({
       data: {
         name: body.name,
         slug,
@@ -44,14 +49,13 @@ export async function POST(request: NextRequest) {
         price: parseFloat(body.price),
         discountPercentage: body.discountPercentage ? parseFloat(body.discountPercentage) : null,
         liveOpeningPrice: body.liveOpeningPrice ? parseFloat(body.liveOpeningPrice) : null,
-        b2bPrice:
-          body.b2bPrice !== undefined && body.b2bPrice !== null && body.b2bPrice !== ''
-            ? parseFloat(body.b2bPrice)
-            : null,
+        b2bPrice: parseB2bPrice(body.b2bPrice ?? null),
+        b2bPriceNoShrink: parseB2bPrice(body.b2bPriceNoShrink ?? null),
+        noShrinkStock: parseStock(body.noShrinkStock ?? 0),
         notes: body.notes || null,
         type: body.type || null,
         releaseDate: body.releaseDate ? new Date(body.releaseDate) : null,
-        stock: parseInt(body.stock),
+        stock: parseStock(body.stock),
         imageUrl: body.imageUrl,
         language: body.language || 'ENGLISH',
         priority: body.priority !== undefined ? parseInt(body.priority) : 999,
@@ -62,13 +66,12 @@ export async function POST(request: NextRequest) {
         heightCm: body.heightCm ? parseFloat(body.heightCm) : null,
       },
     });
+    await auditInventoryAdjustment(tx, created.id, { stock: 0, noShrinkStock: 0 }, created, getAdminActor());
+    return created;
+    });
 
     return NextResponse.json(product, { status: 201 });
   } catch (error) {
-    console.error(error);
-    return NextResponse.json(
-      { error: 'Failed to create product' },
-      { status: 500 }
-    );
+    return b2bErrorResponse(error, 'create_product');
   }
 }

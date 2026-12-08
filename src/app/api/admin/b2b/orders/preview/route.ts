@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const body = await readJsonBody(request);
-  const { lines, errors } = parseOrderLines(body.items, { strict: true, allowDiscount: true });
+  const { lines, errors } = parseOrderLines(body.items, { strict: true, allowDiscount: true, allowPreorder: true });
   if (errors.length > 0) {
     return NextResponse.json({ error: errors.join(' '), errors }, { status: 400 });
   }

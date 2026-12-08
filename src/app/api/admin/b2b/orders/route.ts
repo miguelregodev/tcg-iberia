@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
   if (!idempotencyKey || !/^[A-Za-z0-9-]{16,100}$/.test(idempotencyKey)) {
     return NextResponse.json({ error: 'Falta una clave de idempotencia válida.' }, { status: 400 });
   }
-  const { lines, errors } = parseOrderLines(body.items, { strict: true, allowDiscount: true });
+  const { lines, errors } = parseOrderLines(body.items, { strict: true, allowDiscount: true, allowPreorder: true });
   if (errors.length > 0) {
     return NextResponse.json({ error: errors.join(' '), errors }, { status: 400 });
   }

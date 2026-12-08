@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Product } from '@/types';
@@ -25,6 +26,7 @@ import { ProductCardB2B } from './ProductCardB2B';
 import { B2BModal } from './B2BModal';
 import { CatalogPriceControls } from '@/components/CatalogPriceControls';
 import { useCatalogPriceFilter } from '@/hooks/useCatalogPriceFilter';
+import { availableB2bVariants, lowestB2bPrice } from '@/lib/b2b/variants';
 
 type Language = 'ENGLISH' | 'JAPANESE' | 'KOREAN' | 'SPANISH' | 'CHINESE';
 type LanguageFilter = 'ALL' | Language;
@@ -116,7 +118,7 @@ export function B2BCatalogPage({ language }: Props) {
     return products.filter((p) => {
       // Must have at least one B2B tariff
       const o = b2bOverrides.get(p.id);
-      const hasTariff = !!(o?.b2bPrice && o.b2bPrice > 0);
+      const hasTariff = !!((o?.b2bPrice && o.b2bPrice > 0) || (o?.b2bPriceNoShrink && o.b2bPriceNoShrink > 0));
       if (!hasTariff) return false;
 
       // Language filter
@@ -124,13 +126,13 @@ export function B2BCatalogPage({ language }: Props) {
     });
   }, [products, b2bOverrides, activeLanguage]);
   const inStockCount = useMemo(
-    () => tariffProducts.filter((p) => p.available).length,
-    [tariffProducts],
+    () => tariffProducts.filter((p) => lowestB2bPrice(b2bOverrides.get(p.id)) !== null).length,
+    [tariffProducts, b2bOverrides],
   );
   const stockFilteredProducts = useMemo(() => {
     if (!inStockOnly) return tariffProducts;
-    return tariffProducts.filter((p) => p.available);
-  }, [tariffProducts, inStockOnly]);
+    return tariffProducts.filter((p) => lowestB2bPrice(b2bOverrides.get(p.id)) !== null);
+  }, [tariffProducts, inStockOnly, b2bOverrides]);
   const { visibleProducts, priceOptions, setPriceOptions, hasPriceFilter, priceKey, priceBounds } =
     useCatalogPriceFilter(stockFilteredProducts, b2bOverrides);
 
@@ -217,9 +219,11 @@ export function B2BCatalogPage({ language }: Props) {
                   }`}
                 >
                   {lang !== 'ALL' && (
-                    <img
+                    <Image
                       src={LANGUAGE_FLAGS[lang]}
                       alt=""
+                      width={16}
+                      height={12}
                       className="w-4 h-3 object-cover rounded-sm"
                     />
                   )}
@@ -317,7 +321,8 @@ export function B2BCatalogPage({ language }: Props) {
                     >
                       <ProductCardB2B
                         product={product}
-                        b2bPrice={o?.b2bPrice ?? Number(product.price)}
+                        b2bPrice={lowestB2bPrice(o)}
+                        isPurchasable={availableB2bVariants(o).length > 0}
                       />
                     </div>
                   );

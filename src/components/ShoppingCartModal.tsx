@@ -1,13 +1,14 @@
 'use client';
 
 import { useCart } from '@/context/CartContext';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FreeShippingProgress } from './FreeShippingProgress';
 import { getFreeShippingState } from '@/lib/shipping/free-shipping';
 import { formatReleaseDate, getProductInventoryState, getProductQuantityLimit, getProductStatusLabel } from '@/lib/products/state';
 import { useB2BSession } from '@/context/B2BSessionContext';
-import { useB2BPrices } from '@/hooks/useB2BPrices';
+import { B2B_VARIANT_LABEL } from '@/lib/b2b/variants';
+import { cartLineKey } from '@/lib/b2b/cart';
 import { B2B_EQUIVALENCE_SURCHARGE_RATE, B2B_IVA_RATE } from '@/lib/b2b/company';
 
 interface ShoppingCartModalProps {
@@ -17,7 +18,7 @@ interface ShoppingCartModalProps {
 
 export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
   const router = useRouter();
-  const { items, totalPrice, shippingCost, finalPrice, removeFromCart, updateQuantity, clearCart } = useCart();
+  const { items, totalPrice, shippingCost, finalPrice, removeFromCart, updateQuantity, clearCart, cartId, error: cartError, isRevalidating, revalidateB2bCart } = useCart();
   const { isB2B, customer } = useB2BSession();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [isSubmittingB2B, setIsSubmittingB2B] = useState(false);
@@ -26,13 +27,9 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
   const [error, setError] = useState<string | null>(null);
   const freeShippingState = useMemo(() => getFreeShippingState(totalPrice), [totalPrice]);
 
-  // ── B2B pricing overrides ─────────────────────────────────────────────────
-  // Strip the `_live` suffix so we look up overrides by the real product ID.
-  const productIds = useMemo(
-    () => items.map((i) => i.product.id.replace(/_live$/, '')),
-    [items]
-  );
-  const b2bOverrides = useB2BPrices(isB2B ? productIds : []);
+  useEffect(() => {
+    if (isOpen && isB2B) void revalidateB2bCart();
+  }, [isOpen, isB2B, revalidateB2bCart]);
 
   /** Compute the effective unit price for a cart line under the active session. */
   const effectiveUnitPrice = (item: (typeof items)[number]): number => {
@@ -41,12 +38,7 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
         ? Number(item.product.price) * (1 - Number(item.product.discountPercentage) / 100)
         : Number(item.product.price);
     }
-    // B2B only ever has a Sellado price — live-opening items aren't purchasable
-    // via the B2B flow, so this always resolves the base product's override.
-    const realId = item.product.id.replace(/_live$/, '');
-    const override = b2bOverrides.get(realId);
-    const wholesale = override?.b2bPrice;
-    return wholesale && wholesale > 0 ? wholesale : Number(item.product.price);
+    return Number(item.product.price);
   };
 
   /**
@@ -60,7 +52,7 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
     const total = items.reduce((sum, i) => sum + effectiveUnitPrice(i) * i.quantity, 0);
     return Math.round(total * 100) / 100;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, isB2B, b2bOverrides]);
+  }, [items, isB2B]);
   const b2bIva = useMemo(
     () => (isB2B ? Math.round(b2bSubtotal * B2B_IVA_RATE * 100) / 100 : 0),
     [b2bSubtotal, isB2B]
@@ -97,11 +89,10 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
     setError(null);
     setB2bSuccess(null);
 
-    // Build payload from cart lines — the API re-fetches prices/stock
-    // server-side, so we only need to send ids + quantities (B2B only ever
-    // sells the Sellado variant).
+    // Only identity and quantity cross the trust boundary; the server reprices.
     const payload = items.map((i) => ({
-      productId: i.product.id.replace(/_live$/, ''),
+      productId: i.product.id,
+      variant: i.variant ?? 'SEALED',
       quantity: i.quantity,
     }));
 
@@ -110,7 +101,7 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ items: payload, notes: b2bNotes.trim() || undefined }),
+        body: JSON.stringify({ items: payload, notes: b2bNotes.trim() || undefined, idempotencyKey: cartId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -188,9 +179,9 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
 
           {/* Scrollable content */}
           <div className="flex-1 overflow-y-auto p-3 sm:p-6 min-h-0">
-            {error && (
+            {(error || cartError) && (
               <div className="mb-4 p-3 sm:p-4 bg-danger-bg border border-danger/30 rounded-lg">
-                <p className="text-danger text-xs sm:text-sm font-semibold">Error: {error}</p>
+                <p role="alert" className="text-danger text-xs sm:text-sm font-semibold">Error: {error || cartError}</p>
               </div>
             )}
 
@@ -228,11 +219,11 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
                     const otherVariantQuantity = items
                       .filter((i) => i.product.id !== item.product.id && i.product.id.replace(/_live$/, '') === baseId)
                       .reduce((sum, i) => sum + i.quantity, 0);
-                    const atMax = quantityLimit !== null && item.quantity + otherVariantQuantity >= quantityLimit;
+                    const atMax = isB2B ? item.quantity >= Math.min(999, item.product.stock) : quantityLimit !== null && item.quantity + otherVariantQuantity >= quantityLimit;
 
                     return (
                       <div
-                        key={item.product.id}
+                        key={cartLineKey(item)}
                         className="flex gap-2 sm:gap-4 items-start border border-dark-border rounded-lg p-2 sm:p-4"
                       >
                         {/* Product Image */}
@@ -252,7 +243,8 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
                             {item.product.name}
                           </h3>
                           {/* Variant badge */}
-                          {(item.product.id.endsWith('_live') || item.product.liveOpeningPrice != null) && (
+                          {isB2B && <span className="inline-block text-xs font-semibold text-premium-gold">{B2B_VARIANT_LABEL[item.variant ?? 'SEALED']}</span>}
+                          {!isB2B && (item.product.id.endsWith('_live') || item.product.liveOpeningPrice != null) && (
                             <span className={`inline-block text-[10px] sm:text-xs font-semibold px-1.5 sm:px-2 py-0.5 rounded-full mb-0.5 sm:mb-1 ${
                               item.product.id.endsWith('_live')
                                 ? 'bg-warning-bg text-warning'
@@ -300,7 +292,8 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
                               onClick={() =>
                                 updateQuantity(
                                   item.product.id,
-                                  item.quantity - 1
+                                  item.quantity - 1,
+                                  item.variant
                                 )
                               }
                               className="px-2 py-0.5 sm:px-3 sm:py-1 text-xs sm:text-base border border-dark-border rounded hover:bg-dark-surfaceHover transition-colors"
@@ -314,10 +307,11 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
                               onClick={() =>
                                 updateQuantity(
                                   item.product.id,
-                                  item.quantity + 1
+                                  item.quantity + 1,
+                                  item.variant
                                 )
                               }
-                              disabled={atMax}
+                              disabled={atMax || (isB2B && isRevalidating)}
                               aria-label="Aumentar cantidad"
                               className="px-2 py-0.5 sm:px-3 sm:py-1 text-xs sm:text-base border border-dark-border rounded hover:bg-dark-surfaceHover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
@@ -332,7 +326,7 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
                             {itemTotal.toFixed(2)}€
                           </p>
                           <button
-                            onClick={() => removeFromCart(item.product.id)}
+                            onClick={() => removeFromCart(item.product.id, item.variant)}
                             className="text-danger hover:opacity-80 text-xs sm:text-sm font-semibold transition-colors"
                           >
                             Eliminar
@@ -416,7 +410,7 @@ export function ShoppingCartModal({ isOpen, onClose }: ShoppingCartModalProps) {
                       />
                       <button
                         onClick={handleB2bSubmit}
-                        disabled={isSubmittingB2B || items.length === 0}
+                        disabled={isSubmittingB2B || isRevalidating || !!cartError || items.length === 0}
                         className="w-full btn btn-primary disabled:opacity-60 text-sm sm:text-base py-2 sm:py-2.5"
                       >
                         {isSubmittingB2B ? 'Enviando…' : 'Solicitar Pedido'}

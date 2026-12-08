@@ -3,6 +3,7 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Product } from '@/types';
 import type { B2BPriceOverride } from '@/hooks/useB2BPrices';
+import { lowestB2bPrice } from '@/lib/b2b/variants';
 import {
   DEFAULT_PRICE_OPTIONS,
   filterAndSortByPrice,
@@ -28,13 +29,13 @@ export function useCatalogPriceFilter(
   const [priceOptions, setPriceOptions] = useState<CatalogPriceOptions>(DEFAULT_PRICE_OPTIONS);
   const priceBounds = useMemo(
     () => getCatalogPriceBounds(products, (product) =>
-      getCatalogPrice(product, overrides?.get(product.id)?.b2bPrice),
+      overrides ? lowestB2bPrice(overrides.get(product.id)) ?? Infinity : getCatalogPrice(product),
     ),
     [products, overrides],
   );
   const visibleProducts = useMemo(
     () => filterAndSortByPrice(products, priceOptions, (product) =>
-      getCatalogPrice(product, overrides?.get(product.id)?.b2bPrice),
+      overrides ? lowestB2bPrice(overrides.get(product.id)) ?? Infinity : getCatalogPrice(product),
     ),
     [products, priceOptions, overrides],
   );

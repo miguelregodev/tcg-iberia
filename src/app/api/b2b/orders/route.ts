@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
 
   const body = await readJsonBody(request);
   const { lines, errors } = parseOrderLines(body.items, { strict: false, allowDiscount: false });
-  if (lines.length === 0) {
+  if (errors.length > 0 || lines.length === 0) {
     return NextResponse.json({ error: errors[0] ?? 'El carrito está vacío.' }, { status: 400 });
   }
   const notes = truncate(typeof body.notes === 'string' ? body.notes : null, 2000);
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
       actor: CUSTOMER_ACTOR,
       idempotencyKey: optionalString(body.idempotencyKey, 100),
       initialStatus: 'PENDING',
-      rejectOnUnpricedLines: false,
+      rejectOnUnpricedLines: true,
     });
 
     if (!duplicate) {

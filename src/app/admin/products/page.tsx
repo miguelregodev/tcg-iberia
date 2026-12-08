@@ -430,6 +430,7 @@ export default function AdminProducts() {
                             )}
                           </td>
                           <td className="px-4 py-3 text-center">
+                            <span className="text-xs text-text-secondary">Sellado / B2C</span>
                             <InlineStockEditor
                               productId={product.id}
                               initialStock={product.stock}
@@ -441,6 +442,15 @@ export default function AdminProducts() {
                                       : p
                                   )
                                 );
+                              }}
+                            />
+                            <span className="text-xs text-text-secondary">No Shrink / B2B</span>
+                            <InlineStockEditor
+                              productId={product.id}
+                              variant="NO_SHRINK"
+                              initialStock={product.noShrinkStock ?? 0}
+                              onStockUpdated={(noShrinkStock) => {
+                                setProducts((prev) => prev.map((p) => p.id === product.id ? { ...p, noShrinkStock } : p));
                               }}
                             />
                           </td>

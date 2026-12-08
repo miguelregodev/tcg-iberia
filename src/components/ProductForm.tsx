@@ -107,6 +107,8 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
     discountPercentage: seed?.discountPercentage ? String(seed.discountPercentage) : '',
     liveOpeningPrice: seed?.liveOpeningPrice != null ? String(seed.liveOpeningPrice) : '',
     b2bPrice: seed?.b2bPrice ? String(seed.b2bPrice) : '',
+    b2bPriceNoShrink: seed?.b2bPriceNoShrink ? String(seed.b2bPriceNoShrink) : '',
+    noShrinkStock: String(seed?.noShrinkStock ?? 0),
     notes: seed?.notes || '',
     type: seed?.type || '',
     releaseDate: seed?.releaseDate ? seed.releaseDate.slice(0, 10) : '',
@@ -223,6 +225,9 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
             formData.b2bPrice === '' || formData.b2bPrice === null
               ? null
               : parseFloat(String(formData.b2bPrice)),
+          b2bPriceNoShrink: formData.b2bPriceNoShrink === '' ? null : Number(formData.b2bPriceNoShrink),
+          noShrinkStock: Number(formData.noShrinkStock),
+          ...(product ? { expectedStock: product.stock, expectedNoShrinkStock: product.noShrinkStock ?? 0 } : {}),
           notes: formData.notes || null,
           type: formData.type || null,
           releaseDate: formData.releaseDate || null,
@@ -508,12 +513,12 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
             </FormSection>
 
             <FormSection
-              title="Precio B2B (mayorista)"
-              description="Precio que verán únicamente los clientes B2B activos (siempre variante Sellado). Deja el campo vacío para ocultar el producto a mayoristas."
+              title="Variantes B2B (mayorista)"
+              description="Sellado utiliza el stock general, compartido con B2C. No Shrink tiene un inventario independiente y exclusivo B2B. Los precios conservan la conversión a neto existente."
               icon="/images/shopping-bag.png"
             >
               <Field
-                label="Precio B2B (€)"
+                label="Precio B2B Sellado (€)"
                 hint="Opcional. Solo visible para cuentas B2B activas."
               >
                 <div className="relative">
@@ -533,6 +538,21 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
                   />
                 </div>
               </Field>
+              <p className="text-sm text-gray-700">Stock Sellado (compartido con B2C): {formData.stock || '0'}. Se modifica en el campo Stock general.</p>
+              <div>
+                <label htmlFor="b2b-no-shrink-price" className="block text-sm font-semibold text-gray-700 mb-1.5">Precio B2B No Shrink (€)</label>
+                <input id="b2b-no-shrink-price" type="number" name="b2bPriceNoShrink" value={formData.b2bPriceNoShrink}
+                  onChange={handleChange} step="0.01" min="0.01" placeholder="Opcional" className={inputClass} disabled={loading} />
+              </div>
+              <div>
+                <label htmlFor="b2b-no-shrink-stock" className="block text-sm font-semibold text-gray-700 mb-1.5">Stock No Shrink (solo B2B)</label>
+                <input id="b2b-no-shrink-stock" type="number" name="noShrinkStock" value={formData.noShrinkStock}
+                  onChange={handleChange} step="1" min="0" required className={inputClass} disabled={loading} />
+              </div>
+              <p className="text-xs text-gray-600">
+                Sellado: {Number(formData.b2bPrice) > 0 && Number(formData.stock) > 0 ? 'Disponible' : 'No disponible'}.
+                {' '}No Shrink: {Number(formData.b2bPriceNoShrink) > 0 && Number(formData.noShrinkStock) > 0 ? 'Disponible' : 'No disponible'}.
+              </p>
             </FormSection>
 
             <FormSection

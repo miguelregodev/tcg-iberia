@@ -1,13 +1,16 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { Product } from '@/types';
-import { formatReleaseDate, getB2BStockLabel, getProductInventoryState } from '@/lib/products/state';
+import { formatReleaseDate, getProductInventoryState } from '@/lib/products/state';
 
 interface Props {
   product: Product;
-  /** B2B wholesale price (Sellado variant) */
-  b2bPrice: number;
+  /** Lowest purchasable B2B variant price, excluding VAT. */
+  b2bPrice: number | null;
+  /** True when at least one variant has a price and stock. */
+  isPurchasable: boolean;
 }
 
 function getLanguageFlag(language: string): { path: string; name: string } {
@@ -21,7 +24,7 @@ function getLanguageFlag(language: string): { path: string; name: string } {
   return flags[language] || flags.ENGLISH;
 }
 
-export function ProductCardB2B({ product, b2bPrice }: Props) {
+export function ProductCardB2B({ product, b2bPrice, isPurchasable }: Props) {
   const flagInfo = getLanguageFlag(product.language);
   const inventoryState = getProductInventoryState({
     stock: product.stock,
@@ -34,17 +37,22 @@ export function ProductCardB2B({ product, b2bPrice }: Props) {
       <div className="card card-hover cursor-pointer group h-full flex flex-col">
         {product.imageUrl && (
           <div className="mb-4 h-64 bg-dark-bgSecondary rounded-lg overflow-hidden relative flex-shrink-0">
-            <img
+            <Image
               src={product.imageUrl}
               alt={product.name}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+              fill
+              unoptimized
+              sizes="(min-width: 768px) 33vw, 100vw"
+              className="object-cover group-hover:scale-105 transition-transform"
             />
             {/* Language flag */}
             <div className="absolute top-3 right-3 bg-dark-surface/90 backdrop-blur rounded-lg p-1.5 shadow-elevated border border-dark-border">
-              <img
+              <Image
                 src={flagInfo.path}
                 alt={flagInfo.name}
                 title={flagInfo.name}
+                width={24}
+                height={16}
                 className="w-6 h-4 object-cover rounded"
               />
             </div>
@@ -64,10 +72,9 @@ export function ProductCardB2B({ product, b2bPrice }: Props) {
         {/* B2B price */}
         <div className="mb-3 space-y-1">
           <div className="flex items-center gap-2">
-            <p className="text-premium-gold font-bold text-sm">{b2bPrice.toFixed(2)}€</p>
-            <span className="text-[10px] font-semibold text-text-secondary uppercase tracking-wide">
-              Sellado
-            </span>
+            {b2bPrice !== null && (
+              <p className="text-premium-gold font-bold text-sm">{`Desde ${b2bPrice.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`}</p>
+            )}
             <span className="text-[10px] text-text-muted">Impuestos no incluidos</span>
           </div>
         </div>
@@ -80,10 +87,10 @@ export function ProductCardB2B({ product, b2bPrice }: Props) {
           ) : null}
           <p
             className={`text-xs font-semibold ${
-              inventoryState.isOutOfStock ? 'text-danger' : 'text-text-secondary'
+              !isPurchasable ? 'text-danger' : 'text-text-secondary'
             }`}
           >
-            {getB2BStockLabel(product.stock)}
+            {isPurchasable ? 'Disponible' : 'Agotado'}
           </p>
         </div>
       </div>

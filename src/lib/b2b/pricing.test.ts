@@ -8,6 +8,9 @@ const product = (over: Partial<PricingProduct> = {}): PricingProduct => ({
   language: 'JAPANESE',
   imageUrl: 'https://img/p1.png',
   b2bPrice: 121, // stored VAT-included → 100.00 net
+  b2bPriceNoShrink: 108.9,
+  stock: 1000,
+  noShrinkStock: 2,
   visible: true,
   ...over,
 });
@@ -108,7 +111,7 @@ describe('parseOrderLines', () => {
     expect(errors).toHaveLength(6);
   });
 
-  it('lenient mode drops invalid lines, merges duplicates and ignores client discounts', () => {
+  it('reports invalid lines, merges duplicates and ignores client discounts', () => {
     const { lines, errors } = parseOrderLines(
       [
         { productId: 'a', quantity: 2, discountPercent: 50 },
@@ -118,14 +121,33 @@ describe('parseOrderLines', () => {
       ],
       { strict: false, allowDiscount: false }
     );
-    expect(errors).toEqual([]);
-    expect(lines).toEqual([{ productId: 'a', quantity: 5, discountPercent: 0 }]);
+    expect(errors).toHaveLength(2);
+    expect(lines).toEqual([{ productId: 'a', variant: 'SEALED', quantity: 5, discountPercent: 0 }]);
   });
 
   it('rejects empty or oversized orders', () => {
     expect(parseOrderLines([], { strict: true, allowDiscount: true }).errors[0]).toMatch(/no contiene/);
     const many = Array.from({ length: 101 }, (_, i) => ({ productId: `p${i}`, quantity: 1 }));
     expect(parseOrderLines(many, { strict: true, allowDiscount: true }).errors[0]).toMatch(/máximo/);
+  });
+
+  it('honours the pre-order flag only when allowed (admin)', () => {
+    const raw = [{ productId: 'a', quantity: 2, preorder: true }];
+    expect(parseOrderLines(raw, { strict: true, allowDiscount: true, allowPreorder: true }).lines[0]).toMatchObject({ preorder: true });
+    expect(parseOrderLines(raw, { strict: false, allowDiscount: false }).lines[0]).not.toHaveProperty('preorder');
+    expect(parseOrderLines([{ productId: 'a', quantity: 1, preorder: 'yes' }], { strict: true, allowDiscount: true, allowPreorder: true }).errors).toHaveLength(1);
+  });
+});
+
+describe('priceB2bOrder pre-order lines', () => {
+  it('skips the stock check for pre-order lines and flags them in the snapshot', () => {
+    const products = new Map([['p1', product({ stock: 0 })]]);
+    const preorder = priceB2bOrder([{ productId: 'p1', quantity: 5, discountPercent: 0, preorder: true }], products);
+    expect(preorder.rejections).toEqual([]);
+    expect(preorder.items[0]).toMatchObject({ quantity: 5, preorder: true, lineTotal: 500 });
+
+    const regular = priceB2bOrder([{ productId: 'p1', quantity: 5, discountPercent: 0 }], products);
+    expect(regular.rejections).toEqual([{ productId: 'p1', reason: 'insufficient_stock' }]);
   });
 });
 

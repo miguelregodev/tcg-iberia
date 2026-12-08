@@ -50,6 +50,11 @@ export async function GET(request: NextRequest) {
             paymentStatus: true,
           },
         },
+        // Customer-visible history only; admin `comments` are intentionally not selected.
+        modifications: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, createdAt: true, previousItems: true, newItems: true, previousTotal: true, newTotal: true },
+        },
         partyParticipation: {
           select: {
             id: true,
@@ -93,6 +98,14 @@ export async function GET(request: NextRequest) {
       shipment: o.shipment
         ? { ...o.shipment, shippingCost: parseFloat(o.shipment.shippingCost.toString()) }
         : null,
+      modifications: o.modifications.map((m) => ({
+        id: m.id,
+        createdAt: m.createdAt,
+        previousItems: m.previousItems,
+        newItems: m.newItems,
+        previousTotal: parseFloat(m.previousTotal.toString()),
+        newTotal: parseFloat(m.newTotal.toString()),
+      })),
       partyParticipation: o.partyParticipation
         ? {
             partyId: o.partyParticipation.partyId,

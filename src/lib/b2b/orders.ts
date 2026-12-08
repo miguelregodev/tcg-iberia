@@ -12,8 +12,8 @@
  * External side effects (emails, PDFs) run AFTER the commit and never roll
  * the state change back.
  *
- * Stock: B2B orders never reserve or decrement stock (they are reviewed
- * manually), so cancellations and returns intentionally do not restock.
+ * New orders debit their variant's physical pool at creation. Legacy orders
+ * have inventoryDebited=false and must never manufacture stock on cancellation.
  */
 
 import type {
@@ -30,6 +30,7 @@ import type {
 } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
 import { db } from '@/lib/db';
+import { B2B_INVENTORY_TX_OPTIONS, changeB2bInventory, reconcileB2bInventory } from './inventory';
 import { getTrackingUrl } from '@/lib/shipping/tracking-urls';
 import type {
   B2bAdminDocumentView,
@@ -38,6 +39,7 @@ import type {
   B2bCustomerDocumentView,
   B2bCustomerOrderDetail,
   B2bCustomerOrderSummary,
+  B2bOrderLineSnapshot,
   Paginated,
 } from '@/types';
 import { recordB2bOrderEvent, recordB2bOrderEventSafe } from './audit';
@@ -62,7 +64,7 @@ import {
   type PricingProduct,
   type PricingResult,
 } from './pricing';
-import { customerToSnapshot, readCustomerSnapshot, readOrderItems } from './snapshots';
+import { customerToSnapshot, readCustomerOrderItems, readCustomerSnapshot, readOrderItems } from './snapshots';
 import { sendB2bOrderShippedEmail } from './emails';
 import { getB2bAppUrl } from './app-url';
 import { B2B_EQUIVALENCE_SURCHARGE_RATE } from './company';
@@ -77,13 +79,17 @@ const TRACKING_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,99}$/;
 
 // ── Pricing / creation ──────────────────────────────────────────────────────
 
-export async function loadPricingProducts(ids: string[]): Promise<Map<string, PricingProduct>> {
-  const rows = await db.product.findMany({
+export async function loadPricingProducts(ids: string[], client: Prisma.TransactionClient = db): Promise<Map<string, PricingProduct>> {
+  const rows = await client.product.findMany({
     where: { id: { in: ids } },
-    select: { id: true, name: true, slug: true, language: true, imageUrl: true, b2bPrice: true, visible: true },
+    select: { id: true, name: true, slug: true, language: true, imageUrl: true, b2bPrice: true, b2bPriceNoShrink: true, stock: true, noShrinkStock: true, visible: true },
   });
   return new Map(
-    rows.map((p) => [p.id, { ...p, b2bPrice: p.b2bPrice === null ? null : Number(p.b2bPrice) }])
+    rows.map((p) => [p.id, {
+      ...p,
+      b2bPrice: p.b2bPrice === null ? null : Number(p.b2bPrice),
+      b2bPriceNoShrink: p.b2bPriceNoShrink === null ? null : Number(p.b2bPriceNoShrink),
+    }])
   );
 }
 
@@ -150,21 +156,18 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
     if (existing) return { order: existing, pricing: pricingFromOrder(existing), duplicate: true };
   }
 
-  const pricing = await priceB2bLines(input.lines, input.shippingCostCents, surchargeRateFor(input.customer));
-  if (input.rejectOnUnpricedLines && pricing.rejections.length > 0) {
-    throw new B2bServiceError(
-      `Hay ${pricing.rejections.length} producto(s) no disponibles o sin precio B2B. Revisa el pedido.`,
-      422
-    );
-  }
-  if (pricing.items.length === 0) {
-    throw new B2bServiceError('Ningún producto del pedido está disponible.', 409);
-  }
-
   const isAdmin = input.source === 'ADMIN';
   const now = new Date();
   try {
-    const order = await db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
+      const products = await loadPricingProducts(input.lines.map((l) => l.productId), tx);
+      const pricing = priceB2bOrder(input.lines, products, {
+        shippingCostCents: input.shippingCostCents,
+        surchargeRate: surchargeRateFor(input.customer),
+      });
+      if (pricing.rejections.length > 0 || pricing.items.length === 0) {
+        throw new B2bServiceError('Hay variantes sin precio o sin stock suficiente. Revisa el pedido.', 422);
+      }
       const orderNumber = await generateB2bOrderNumber(tx);
       const created = await tx.b2bOrder.create({
         data: {
@@ -174,6 +177,7 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
           status: input.initialStatus,
           acceptedAt: input.initialStatus === 'ACCEPTED' ? now : null,
           items: pricing.items as unknown as Prisma.InputJsonValue,
+          inventoryDebited: true,
           customerSnapshot: customerToSnapshot(input.customer) as unknown as Prisma.InputJsonValue,
           vatRate: pricing.vatRate,
           subtotal: pricing.subtotal,
@@ -189,11 +193,13 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
           idempotencyKey: input.idempotencyKey,
         },
       });
+      await changeB2bInventory(tx, pricing.items, 'debit', input.actor, created.id);
       await recordB2bOrderEvent(tx, created.id, isAdmin ? 'ORDER_CREATED_BY_ADMIN' : 'ORDER_CREATED', input.actor, {
         orderNumber,
         lines: pricing.items.length,
         total: pricing.total,
         initialStatus: input.initialStatus,
+        ...(pricing.items.some((i) => i.preorder) && { preorderLines: pricing.items.filter((i) => i.preorder).length }),
         ...(pricing.rejections.length > 0 && { rejectedLines: pricing.rejections.length }),
       });
       if (input.internalNotes) {
@@ -201,11 +207,11 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
           note: input.internalNotes.slice(0, 500),
         });
       }
-      return created;
-    });
-    return { order, pricing, duplicate: false };
+      return { order: created, pricing, duplicate: false };
+    }, B2B_INVENTORY_TX_OPTIONS);
+    return result;
   } catch (err) {
-    if ((err as { code?: string })?.code === 'P2002' && input.idempotencyKey) {
+    if (input.idempotencyKey && ((err as { code?: string })?.code === 'P2002' || err instanceof B2bServiceError)) {
       const existing = await findByIdempotencyKey(input.idempotencyKey, input.customer.id);
       if (existing) return { order: existing, pricing: pricingFromOrder(existing), duplicate: true };
     }
@@ -235,20 +241,24 @@ interface PendingEvent {
 }
 
 async function applyGuardedUpdate(
-  order: B2bOrderState & { id: string },
+  order: B2bOrderState & Pick<B2bOrder, 'id' | 'inventoryVersion' | 'items' | 'inventoryDebited'>,
   data: Prisma.B2bOrderUpdateManyMutationInput,
   actor: string,
   events: PendingEvent[]
 ): Promise<OrderWithCustomer> {
   return db.$transaction(async (tx) => {
+    const release = order.inventoryDebited && (
+      data.status === 'CANCELLED' || data.status === 'REJECTED'
+    );
     const res = await tx.b2bOrder.updateMany({
       where: {
         id: order.id,
         status: order.status,
         paymentStatus: order.paymentStatus,
         fulfillmentStatus: order.fulfillmentStatus,
+        inventoryVersion: order.inventoryVersion,
       },
-      data,
+      data: { ...data, inventoryVersion: { increment: 1 }, ...(release ? { inventoryDebited: false } : {}) },
     });
     if (res.count !== 1) {
       throw new B2bServiceError(
@@ -256,9 +266,44 @@ async function applyGuardedUpdate(
         409
       );
     }
+    if (release) await changeB2bInventory(tx, readOrderItems(order.items), 'restore', actor, order.id);
     for (const e of events) await recordB2bOrderEvent(tx, order.id, e.type, actor, e.metadata);
     return tx.b2bOrder.findUniqueOrThrow({ where: { id: order.id }, include: { customer: true } });
-  });
+  }, B2B_INVENTORY_TX_OPTIONS);
+}
+
+/**
+ * Units already debited by the order being edited are available to it again:
+ * the stock check must only cover the extra quantity it would take.
+ */
+export function creditHeldInventory(
+  products: Map<string, PricingProduct>,
+  heldLines: readonly B2bOrderLineSnapshot[]
+): Map<string, PricingProduct> {
+  const credited = new Map(Array.from(products, ([id, p]) => [id, { ...p }]));
+  for (const line of heldLines) {
+    const product = credited.get(line.productId);
+    if (!product || line.preorder || !(line.quantity > 0)) continue;
+    if (line.variant === 'NO_SHRINK') product.noShrinkStock += line.quantity;
+    else product.stock += line.quantity;
+  }
+  return credited;
+}
+
+const REJECTION_REASON: Record<PricingResult['rejections'][number]['reason'], string> = {
+  unavailable: 'no disponible u oculto',
+  no_price: 'sin precio B2B',
+  insufficient_stock: 'sin stock suficiente (márcalo como preventa)',
+};
+
+function describeRejections(
+  rejections: PricingResult['rejections'],
+  products: Map<string, PricingProduct>
+): string {
+  const details = rejections
+    .map((r) => `${products.get(r.productId)?.name ?? r.productId}: ${REJECTION_REASON[r.reason]}`)
+    .join('; ');
+  return `No se puede guardar el pedido. ${details}.`;
 }
 
 export interface ModifyB2bOrderInput {
@@ -283,46 +328,55 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
   });
   assertRule(canModifyOrder(order, documents));
 
-  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true });
+  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true, allowPreorder: true });
   if (parsedLines.errors.length > 0) throw new B2bServiceError(parsedLines.errors[0], 422);
   const shipping = parseShippingCost(input.rawShippingCost);
   if ('error' in shipping) throw new B2bServiceError(shipping.error, 422);
 
-  const pricing = await priceB2bLines(parsedLines.lines, shipping.cents, surchargeRateFor(order.customer));
-  if (pricing.rejections.length > 0) {
-    throw new B2bServiceError(
-      `Hay ${pricing.rejections.length} producto(s) no disponibles o sin precio B2B. Revisa el pedido.`,
-      422
+  return db.$transaction(async (tx) => {
+    // Claim the order before restoring its old quantities, so a competing
+    // edit/cancellation cannot release the same inventory twice.
+    const claimed = await tx.b2bOrder.updateMany({
+      where: { id: order.id, inventoryVersion: order.inventoryVersion, status: order.status, paymentStatus: order.paymentStatus, fulfillmentStatus: order.fulfillmentStatus },
+      data: { inventoryDebited: true, inventoryVersion: { increment: 1 } },
+    });
+    if (claimed.count !== 1) throw new B2bServiceError('El pedido ha cambiado. Recarga e inténtalo de nuevo.', 409);
+    const products = creditHeldInventory(
+      await loadPricingProducts(parsedLines.lines.map((l) => l.productId), tx),
+      order.inventoryDebited ? readOrderItems(order.items) : []
     );
-  }
+    const pricing = priceB2bOrder(parsedLines.lines, products, { shippingCostCents: shipping.cents, surchargeRate: surchargeRateFor(order.customer) });
+    if (pricing.rejections.length > 0) {
+      throw new B2bServiceError(describeRejections(pricing.rejections, products), 422);
+    }
 
-  return applyGuardedUpdate(
-    order,
-    {
-      items: pricing.items as unknown as Prisma.InputJsonValue,
-      vatRate: pricing.vatRate,
-      subtotal: pricing.subtotal,
-      discountTotal: pricing.discountTotal,
-      shippingCost: pricing.shippingCost,
-      ivaAmount: pricing.ivaAmount,
-      surchargeRate: pricing.surchargeRate,
-      surchargeAmount: pricing.surchargeAmount,
-      total: pricing.total,
-    },
-    input.actor,
-    [
-      {
-        type: 'ORDER_MODIFIED',
-        metadata: {
-          previousTotal: Number(order.total),
-          total: pricing.total,
-          previousLines: readOrderItems(order.items).length,
-          lines: pricing.items.length,
-          shippingCost: pricing.shippingCost,
-        },
+    // Only variants whose stocked quantity changed touch the inventory; legacy
+    // orders that never debited are treated as holding nothing.
+    await reconcileB2bInventory(tx, order.inventoryDebited ? readOrderItems(order.items) : [], pricing.items, input.actor, order.id);
+    const updated = await tx.b2bOrder.update({
+      where: { id: order.id },
+      data: {
+        items: pricing.items as unknown as Prisma.InputJsonValue,
+        vatRate: pricing.vatRate,
+        subtotal: pricing.subtotal,
+        discountTotal: pricing.discountTotal,
+        shippingCost: pricing.shippingCost,
+        ivaAmount: pricing.ivaAmount,
+        surchargeRate: pricing.surchargeRate,
+        surchargeAmount: pricing.surchargeAmount,
+        total: pricing.total,
       },
-    ]
-  );
+      include: { customer: true },
+    });
+    await recordB2bOrderEvent(tx, order.id, 'ORDER_MODIFIED', input.actor, {
+      previousTotal: Number(order.total),
+      total: pricing.total,
+      previousLines: readOrderItems(order.items).length,
+      lines: pricing.items.length,
+      shippingCost: pricing.shippingCost,
+    });
+    return updated;
+  }, B2B_INVENTORY_TX_OPTIONS);
 }
 
 export async function acceptB2bOrder(orderId: string, actor: string): Promise<OrderWithCustomer> {
@@ -594,6 +648,7 @@ export async function sendB2bShippingNotification(input: {
       shippingProvider: order.shippingProvider,
       trackingNumber: order.trackingNumber,
       orderUrl: input.orderUrl,
+      items: readCustomerOrderItems(order.items),
     });
     await db.b2bOrder.update({
       where: { id: order.id },
@@ -777,7 +832,7 @@ export function toCustomerOrderDetail(order: B2bOrder, docs: readonly DocLite[])
   const issued = docs.filter((d) => d.status === 'ISSUED');
   return {
     ...toCustomerSummary(order, docs),
-    items: readOrderItems(order.items),
+    items: readCustomerOrderItems(order.items),
     customer: readCustomerSnapshot(order.customerSnapshot),
     subtotal: Number(order.subtotal),
     discountTotal: Number(order.discountTotal),

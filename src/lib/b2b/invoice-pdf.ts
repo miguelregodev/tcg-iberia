@@ -10,7 +10,7 @@
  * Layout (A4, flows onto extra pages when there are many lines):
  *   header      logo + seller data (frozen in payload)
  *   heading     document title / number / dates / order ref / fiscal notice
- *   bill-to     customer fiscal data + shipping address
+ *   bill-to     customer fiscal data; other documents also show contact and shipping
  *   lines       Ref./Descripción · Cant. · P. unit. · Dto. · IVA · Importe
  *   totals      gross, discounts, subtotal, shipping, VAT breakdown,
  *               Recargo de Equivalencia (when applicable), total
@@ -30,6 +30,7 @@ import type {
   B2bPaymentStatusValue,
 } from '@/types';
 import { B2B_DOCUMENT_TYPE_LABEL, B2B_PAYMENT_STATUS_LABEL } from './order-status';
+import { B2B_VARIANT_LABEL } from './variants';
 
 // ── Public types ────────────────────────────────────────────────────────────
 
@@ -177,8 +178,9 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
   const hLine = (yy: number) =>
     page.drawLine({ start: { x: MARGIN, y: yy }, end: { x: MARGIN + CONTENT_W, y: yy }, thickness: 0.5, color: COLOR_BORDER });
 
+  const isFinalInvoice = payload.type === 'INVOICE';
   const isCorrective = payload.type === 'CORRECTIVE_INVOICE';
-  const isFiscal = payload.type === 'INVOICE' || isCorrective;
+  const isFiscal = isFinalInvoice || isCorrective;
   const right = MARGIN + CONTENT_W;
 
   // ── Header ──────────────────────────────────────────────────────────────
@@ -236,9 +238,8 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
   }
 
   // ── Bill-to / ship-to ───────────────────────────────────────────────────
-  const colW = CONTENT_W / 2 - 4 * MM;
+  const colW = isFinalInvoice ? CONTENT_W : CONTENT_W / 2 - 4 * MM;
   const billX = MARGIN;
-  const shipX = MARGIN + CONTENT_W / 2 + 4 * MM;
   let by = y;
   text(isFiscal ? 'Facturar a' : 'Cliente', billX, by, { size: 9, bold: true, color: COLOR_MUTED });
   by -= 5 * MM;
@@ -250,27 +251,33 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
     text('Régimen de Recargo de Equivalencia', billX, by, { size: 8.5, color: COLOR_MUTED });
     by -= 4.3 * MM;
   }
-  text(fit(payload.customer.contactName, colW, 9.5, regular), billX, by, { size: 9.5 });
-  by -= 4.3 * MM;
+  if (!isFinalInvoice) {
+    text(fit(payload.customer.contactName, colW, 9.5, regular), billX, by, { size: 9.5 });
+    by -= 4.3 * MM;
+  }
   const billing = payload.customer.billingAddress?.trim() || payload.customer.shippingAddress;
   for (const l of billing.split(/\r?\n/).flatMap((s) => wrap(s, colW, 9.5, regular)).slice(0, 4)) {
     text(l, billX, by, { size: 9.5 });
     by -= 4.3 * MM;
   }
-  text(fit(`${payload.customer.email} · Tel. ${payload.customer.phone}`, colW, 8.5, regular), billX, by, {
-    size: 8.5,
-    color: COLOR_MUTED,
-  });
-  by -= 4.3 * MM;
+  if (!isFinalInvoice) {
+    text(fit(`${payload.customer.email} · Tel. ${payload.customer.phone}`, colW, 8.5, regular), billX, by, {
+      size: 8.5,
+      color: COLOR_MUTED,
+    });
+    by -= 4.3 * MM;
 
-  let sy = y;
-  text('Dirección de envío', shipX, sy, { size: 9, bold: true, color: COLOR_MUTED });
-  sy -= 5 * MM;
-  for (const l of payload.shippingAddress.split(/\r?\n/).flatMap((s) => wrap(s, colW, 9.5, regular)).slice(0, 5)) {
-    text(l, shipX, sy, { size: 9.5 });
-    sy -= 4.3 * MM;
+    const shipX = MARGIN + CONTENT_W / 2 + 4 * MM;
+    let sy = y;
+    text('Dirección de envío', shipX, sy, { size: 9, bold: true, color: COLOR_MUTED });
+    sy -= 5 * MM;
+    for (const l of payload.shippingAddress.split(/\r?\n/).flatMap((s) => wrap(s, colW, 9.5, regular)).slice(0, 5)) {
+      text(l, shipX, sy, { size: 9.5 });
+      sy -= 4.3 * MM;
+    }
+    by = Math.min(by, sy);
   }
-  y = Math.min(by, sy) - 6 * MM;
+  y = by - 6 * MM;
 
   // ── Lines table ─────────────────────────────────────────────────────────
   const cols = [
@@ -303,15 +310,16 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
 
   drawTableHeader();
   for (const item of payload.items) {
-    const rowH = item.sku ? 11 * MM : 8 * MM;
+    const rowH = item.sku ? 15 * MM : 11 * MM;
     if (y - rowH < BOTTOM_LIMIT) {
       newPage();
       drawTableHeader();
     }
     const base = y - 5.2 * MM;
     text(fit(item.name, cols[0].w - 4 * MM, 9.5, regular), cellX(0), base, { size: 9.5 });
+    text(B2B_VARIANT_LABEL[item.variant ?? 'SEALED'], cellX(0), base - 4 * MM, { size: 7.5, color: COLOR_MUTED });
     if (item.sku) {
-      text(fit(`Ref. ${item.sku}`, cols[0].w - 4 * MM, 7.5, regular), cellX(0), base - 4 * MM, { size: 7.5, color: COLOR_MUTED });
+      text(fit(`Ref. ${item.sku}`, cols[0].w - 4 * MM, 7.5, regular), cellX(0), base - 8 * MM, { size: 7.5, color: COLOR_MUTED });
     }
     text(String(item.quantity), cellX(1), base, { size: 9.5, align: 'right' });
     text(eurFmt.format(item.unitPriceEur), cellX(2), base, { size: 9.5, align: 'right' });

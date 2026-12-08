@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getActiveB2bCustomer } from '@/lib/b2b/session';
 import { b2bNetPrice } from '@/lib/b2b/company';
+import { b2bErrorResponse } from '@/lib/b2b/errors';
 
 const MAX_IDS = 200;
 
@@ -38,21 +39,21 @@ export async function GET(request: NextRequest) {
 
   try {
     const rows = await db.product.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, b2bPrice: true },
+      where: { id: { in: ids }, visible: true },
+      select: { id: true, b2bPrice: true, b2bPriceNoShrink: true, stock: true, noShrinkStock: true },
     });
 
-    const prices: Record<string, { b2bPrice: number | null }> = {};
+    const prices: Record<string, { b2bPrice: number | null; b2bPriceNoShrink: number | null; stock: number; noShrinkStock: number }> = {};
     for (const r of rows) {
       prices[r.id] = {
         b2bPrice: r.b2bPrice ? b2bNetPrice(Number(r.b2bPrice)) : null,
+        b2bPriceNoShrink: r.b2bPriceNoShrink ? b2bNetPrice(Number(r.b2bPriceNoShrink)) : null,
+        stock: r.stock,
+        noShrinkStock: r.noShrinkStock,
       };
     }
-    return NextResponse.json({ prices });
-  } catch {
-    return NextResponse.json(
-      { error: 'No se pudieron cargar los precios B2B.' },
-      { status: 500 }
-    );
+    return NextResponse.json({ prices }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch (error) {
+    return b2bErrorResponse(error, 'load_variant_prices');
   }
 }

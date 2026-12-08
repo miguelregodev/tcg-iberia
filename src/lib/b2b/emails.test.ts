@@ -83,6 +83,27 @@ describe('B2B email transport and links', () => {
     expect(sendMail.mock.calls[0][0].html).not.toContain('Recargo de Equivalencia');
   });
 
+  it('preserves both variant labels in HTML and plain-text order confirmations', async () => {
+    const { sendB2bOrderRequestEmail, sendB2bOrderAcceptedEmail } = await import('./emails');
+    const ctx = {
+      orderNumber: 'PED-1', customerCompany: 'Shop', customerEmail: 'buyer@example.com', contactName: 'Buyer',
+      items: [
+        { name: 'Box', quantity: 1, unitPriceEur: 100, lineTotal: 100 },
+        { name: 'Box', variant: 'NO_SHRINK' as const, quantity: 1, unitPriceEur: 90, lineTotal: 90 },
+      ],
+      subtotal: 190, ivaAmount: 39.9, total: 229.9,
+    };
+    await sendB2bOrderRequestEmail(ctx);
+    await sendB2bOrderAcceptedEmail({ ctx, invoiceNumber: 'INV-1', invoicePdf: new Uint8Array(), invoiceValidityHours: 24 });
+    expect(sendMail).toHaveBeenCalledTimes(3);
+    for (const [mail] of sendMail.mock.calls) {
+      for (const body of [mail.html, mail.text]) {
+        expect(body).toContain('Box - Sellado');
+        expect(body).toContain('Box - No Shrink');
+      }
+    }
+  });
+
   it('sends the shipped email with carrier, tracking number, tracking link and order link', async () => {
     const { sendB2bOrderShippedEmail } = await import('./emails');
     await sendB2bOrderShippedEmail({
@@ -93,6 +114,7 @@ describe('B2B email transport and links', () => {
       shippingProvider: 'CORREOS',
       trackingNumber: 'PK123456789ES',
       orderUrl: 'https://shop.example.com/mi-cuenta/b2b/pedidos?pedido=o1',
+      items: [{ name: 'Box', variant: 'NO_SHRINK', quantity: 2, unitPriceEur: 90, lineTotal: 180 }],
     });
     const mail = sendMail.mock.calls[0][0];
     expect(mail.to).toBe('buyer@example.com');
@@ -102,6 +124,7 @@ describe('B2B email transport and links', () => {
       expect(body).toContain('PK123456789ES');
       expect(body).toContain('correos.es');
       expect(body).toContain('https://shop.example.com/mi-cuenta/b2b/pedidos?pedido=o1');
+      expect(body).toContain('Box - No Shrink');
     }
   });
 

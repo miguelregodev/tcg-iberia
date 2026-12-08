@@ -1,5 +1,7 @@
 import type { ProductInventoryStatus } from '@/lib/products/state';
 
+export type B2bProductVariant = 'SEALED' | 'NO_SHRINK';
+
 export type Product = {
   id: string;
   name: string;
@@ -9,8 +11,10 @@ export type Product = {
   discountPercentage: number | null;
   /** Optional public price for the "Apertura en directo" (live-opening) variant. */
   liveOpeningPrice: number | null;
-  /** Optional wholesale (B2B) price. B2B customers only ever get the sealed variant. */
+  /** Optional wholesale Sealed price; only populated in admin responses. */
   b2bPrice: number | null;
+  b2bPriceNoShrink?: number | null;
+  noShrinkStock?: number;
   notes: string | null;
   type: string | null;
   releaseDate: string | null;
@@ -154,7 +158,7 @@ export interface B2bOrderLineSnapshot {
   name: string;
   sku?: string | null;
   language?: string | null;
-  variant?: string | null;
+  variant?: B2bProductVariant | null;
   imageUrl?: string | null;
   quantity: number;
   unitPriceEur: number;
@@ -162,6 +166,11 @@ export interface B2bOrderLineSnapshot {
   discountAmountEur?: number;
   vatRate?: number;
   lineTotal: number;
+  /**
+   * Admin-only pre-order line for incoming stock: skips the stock check and is
+   * never debited from or restored to inventory. Not exposed to customers.
+   */
+  preorder?: boolean;
 }
 
 /** Customer data frozen on the order at creation time. */

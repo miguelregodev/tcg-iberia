@@ -5,6 +5,7 @@
 
 import type { B2bCustomer } from '@prisma/client';
 import type { B2bCustomerSnapshot, B2bOrderLineSnapshot } from '@/types';
+import { isB2bVariant } from './variants';
 
 export function customerToSnapshot(c: Pick<
   B2bCustomer,
@@ -36,7 +37,7 @@ export function readOrderItems(json: unknown): B2bOrderLineSnapshot[] {
       name: String(r.name ?? ''),
       sku: str(r.sku),
       language: str(r.language),
-      variant: str(r.variant),
+      variant: isB2bVariant(r.variant) ? r.variant : 'SEALED',
       imageUrl: str(r.imageUrl),
       quantity: num(r.quantity),
       unitPriceEur: num(r.unitPriceEur),
@@ -44,7 +45,13 @@ export function readOrderItems(json: unknown): B2bOrderLineSnapshot[] {
       discountAmountEur: num(r.discountAmountEur),
       vatRate: r.vatRate === undefined ? undefined : num(r.vatRate),
       lineTotal: num(r.lineTotal),
+      ...(r.preorder === true && { preorder: true }),
     }));
+}
+
+/** Order lines without admin-only flags, for customer views and issued documents. */
+export function readCustomerOrderItems(json: unknown): B2bOrderLineSnapshot[] {
+  return readOrderItems(json).map(({ preorder: _preorder, ...item }) => item);
 }
 
 export function readCustomerSnapshot(json: unknown): B2bCustomerSnapshot {

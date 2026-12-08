@@ -20,7 +20,8 @@
  */
 
 import * as nodemailer from 'nodemailer';
-import type { B2bDocumentTypeValue } from '@/types';
+import type { B2bDocumentTypeValue, B2bProductVariant } from '@/types';
+import { b2bLineDescription } from './variants';
 import {
   getProviderLabel,
   getTrackingUrl,
@@ -512,6 +513,7 @@ export async function sendB2bRequestAdminNotification(email: string, appUrl: str
 /** Line item used by every order-related email template. */
 export interface OrderEmailLine {
   name: string;
+  variant?: B2bProductVariant | null;
   quantity: number;
   unitPriceEur: number;
   lineTotal: number;
@@ -541,13 +543,19 @@ const eurFmt = new Intl.NumberFormat('es-ES', {
   maximumFractionDigits: 2,
 });
 
+function orderItemsText(items: OrderEmailLine[]): string {
+  return items.map((item) =>
+    `${b2bLineDescription(item)} x ${item.quantity}: ${eurFmt.format(item.lineTotal)}`
+  ).join('\n');
+}
+
 function orderItemsTable(items: OrderEmailLine[]): string {
   const rows = items
     .map(
       (i) => `
     <tr>
       <td style="padding:10px 8px;border-bottom:1px solid ${BRAND.border};font-family:${FONT_STACK};font-size:13px;">
-        ${escapeHtml(i.name)}
+        ${escapeHtml(b2bLineDescription(i))}
       </td>
       <td align="right" style="padding:10px 8px;border-bottom:1px solid ${BRAND.border};font-family:${FONT_STACK};font-size:13px;">${i.quantity}</td>
       <td align="right" style="padding:10px 8px;border-bottom:1px solid ${BRAND.border};font-family:${FONT_STACK};font-size:13px;">${eurFmt.format(i.unitPriceEur)}</td>
@@ -645,14 +653,14 @@ export async function sendB2bOrderRequestEmail(ctx: OrderContext): Promise<void>
       replyTo: ctx.customerEmail,
       subject: `Nuevo pedido B2B ${ctx.orderNumber} · ${ctx.customerCompany}`,
       html: htmlShell(`Pedido B2B ${ctx.orderNumber}`, adminContent),
-      text: `Nuevo pedido B2B ${ctx.orderNumber} de ${ctx.customerCompany}. Total ${eurFmt.format(ctx.total)}. Revisa el panel: ${appUrl}/admin/b2b`,
+      text: `Nuevo pedido B2B ${ctx.orderNumber} de ${ctx.customerCompany}. Total ${eurFmt.format(ctx.total)}. Revisa el panel: ${appUrl}/admin/b2b\n${orderItemsText(ctx.items)}`,
     }),
     transporter.sendMail({
       from,
       to: ctx.customerEmail,
       subject: `Hemos recibido tu pedido ${ctx.orderNumber}`,
       html: htmlShell('Pedido recibido', customerContent),
-      text: `Hola ${ctx.contactName}, hemos recibido tu pedido ${ctx.orderNumber}. Te avisaremos por email cuando esté aprobado.`,
+      text: `Hola ${ctx.contactName}, hemos recibido tu pedido ${ctx.orderNumber}. Te avisaremos por email cuando esté aprobado.\n${orderItemsText(ctx.items)}`,
     }),
   ]);
 }
@@ -695,7 +703,7 @@ export async function sendB2bOrderAcceptedEmail(params: {
     to: params.ctx.customerEmail,
     subject: `Factura ${params.invoiceNumber} — Pedido ${params.ctx.orderNumber}`,
     html: htmlShell(`Pedido aprobado · ${params.invoiceNumber}`, content),
-    text: `Tu pedido ${params.ctx.orderNumber} ha sido aprobado. Adjuntamos la factura ${params.invoiceNumber}. Se preparará una vez recibamos el pago. Válida ${params.invoiceValidityHours} horas.`,
+    text: `Tu pedido ${params.ctx.orderNumber} ha sido aprobado. Adjuntamos la factura ${params.invoiceNumber}. Se preparará una vez recibamos el pago. Válida ${params.invoiceValidityHours} horas.\n${orderItemsText(params.ctx.items)}`,
     attachments: [
       {
         filename: `${params.invoiceNumber}.pdf`,
@@ -814,6 +822,7 @@ export async function sendB2bOrderShippedEmail(params: {
   shippingProvider: ShippingProvider;
   trackingNumber: string;
   orderUrl: string;
+  items?: OrderEmailLine[];
 }): Promise<void> {
   const transporter = getTransporter();
   const from = getFromAddress('TCG Iberia <noreply@tcgiberia.com>');
@@ -837,6 +846,7 @@ export async function sendB2bOrderShippedEmail(params: {
         </div>
       </td>
     </tr>
+    <tr><td style="padding:0 32px;">${orderItemsTable(params.items ?? [])}</td></tr>
     <tr>
       <td style="padding:16px 32px 32px 32px;" align="center">
         ${trackingUrl ? primaryButton('Seguir envío', trackingUrl) : ''}
@@ -860,6 +870,7 @@ export async function sendB2bOrderShippedEmail(params: {
       `Número de seguimiento: ${params.trackingNumber}`,
       trackingUrl ? `Seguimiento: ${trackingUrl}` : '',
       `Detalle del pedido: ${params.orderUrl}`,
+      ...(params.items ?? []).map((item) => `${b2bLineDescription(item)} x ${item.quantity}`),
     ]
       .filter((l) => l !== null)
       .join('\n'),
