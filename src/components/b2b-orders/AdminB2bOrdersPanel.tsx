@@ -94,6 +94,11 @@ export function AdminB2bOrdersPanel({ notify }: AdminB2bOrdersPanelProps) {
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
+  useEffect(() => {
+    const orderId = new URLSearchParams(window.location.search).get('orderId');
+    if (orderId) setOpenOrderId(orderId);
+  }, []);
+
   const debouncedFilters = useDebounced(filters, 350);
 
   const query = useMemo(() => {

@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic';
 
 const SECTIONS = [
   { href: '/admin/orders', title: 'Pedidos', description: 'Pedidos de clientes, pagos y envíos.' },
+  { href: '/admin/revenue', title: 'Revenue & Invoicing', description: 'Consulta ingresos, analiza ventas y gestiona la información de facturación.' },
   { href: '/admin/b2b', title: 'B2B', description: 'Solicitudes, clientes y pedidos mayoristas.' },
   { href: '/admin/products', title: 'Productos', description: 'Catálogo, stock y precios.' },
   { href: '/admin/price-import', title: 'Precios', description: 'Importación e histórico de precios.' },
@@ -93,7 +94,10 @@ export default async function AdminHome() {
                 href={s.href}
                 className="rounded-2xl border border-dark-border bg-dark-surface p-5 hover:bg-dark-surfaceHover focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
               >
-                <div className="font-semibold text-text-primary">{s.title}</div>
+                <div className="font-semibold text-text-primary">
+                  {s.href === '/admin/revenue' ? <span aria-hidden="true" className="mr-2 text-premium-gold">€</span> : null}
+                  {s.title}
+                </div>
                 <div className="mt-1 text-sm text-text-secondary">{s.description}</div>
               </Link>
             ))}

@@ -75,6 +75,48 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### Revenue & Invoicing
+
+Open `/admin/revenue` from the admin landing card or navigation. The dashboard
+defaults to separate B2C/B2B charts and daily tables for the last seven calendar
+days, including today. Shared date filters apply to both channels. The combined
+view uses the same server-calculated data without refetching or resetting dates.
+Charts and the combined table include zero-revenue days; the separate B2C and
+B2B daily tables list only days with at least one paid order.
+
+- **Channel identification:** retail `Order` rows are B2C; `B2bOrder` rows are B2B,
+  linked to `B2bCustomer`. Customer emails and order numbers are not classifiers.
+- **Eligibility:** only current `paymentStatus = PAID` counts, enforced in the
+  shared [database queries](src/lib/revenue/queries.ts). Other payment statuses,
+  including B2B `REFUNDED`, are excluded. Returned orders (retail `status = DEVUELTO`,
+  B2B `fulfillmentStatus = RETURNED`) are always excluded, even if still PAID.
+  Otherwise lifecycle and fulfillment are independent:
+  cancelled-but-still-paid orders remain included until payment status changes.
+- **Revenue:** gross `Order.totalAmount` / `B2bOrder.total`, including charged
+  shipping and taxes, without deducting costs. Integer cents keep combined totals
+  exactly equal to B2C plus B2B. Separate `Shipment` payments are not included.
+- **Dates:** confirmed `paymentPaidAt` (retail) / `paidAt` (B2B), grouped and
+  filtered in Europe/Madrid, including DST. Legacy PAID orders lacking payment
+  timestamps use immutable creation dates, with estimated-date warnings in the
+  dashboard and daily details; mutable `updatedAt` is never used.
+- **Refund limitations:** partial/loyalty refunds, party refunds that leave the
+  order PAID, and corrective invoices do not independently reduce these figures.
+  This is a current-PAID gross-revenue report, not a net-refund or profit report.
+- **Daily details:** loaded on demand, paginated at 50 orders, with existing
+  retail order links and B2B detail-modal deep links
+  (`/admin/b2b?tab=orders&orderId=...`). Existing private B2B fiscal documents are
+  linked directly; there is no B2C invoice model to reuse.
+- **Access/performance:** both revenue APIs verify the signed admin session,
+  return uncached data, and aggregate in PostgreSQL. Date ranges are validated
+  server-side and capped at 731 days. Recharts loads lazily.
+  The [migration](prisma/migrations/20261208190000_revenue_paid_date_indexes/migration.sql)
+  adds partial paid-date expression indexes, with no order-model/data changes.
+
+Run focused tests with `npm test -- src/lib/revenue src/app/api/admin/revenue`.
+PostgreSQL integration tests are opt-in: set `RUN_REVENUE_INTEGRATION_TESTS=1`
+and point **both** `DATABASE_URL` and `DIRECT_URL` only at a dedicated, migrated
+local database named `tcg_revenue_test` before running that command.
+
 ### B2B final invoices
 
 New final invoice PDFs show the customer's business name, tax ID and billing

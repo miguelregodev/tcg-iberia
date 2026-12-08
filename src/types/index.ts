@@ -2,6 +2,63 @@ import type { ProductInventoryStatus } from '@/lib/products/state';
 
 export type B2bProductVariant = 'SEALED' | 'NO_SHRINK';
 
+export type RevenueChannel = 'B2C' | 'B2B';
+export type RevenueScope = RevenueChannel | 'COMBINED';
+
+export interface RevenueDateRange {
+  start: string;
+  end: string;
+}
+
+/** Integer cents keep channel and combined totals exact across the reporting UI. */
+export interface RevenueTotal {
+  revenueCents: number;
+  orderCount: number;
+  estimatedDateOrderCount: number;
+}
+
+export interface RevenueDailyRow {
+  date: string;
+  b2c: RevenueTotal;
+  b2b: RevenueTotal;
+  combined: RevenueTotal;
+}
+
+export interface RevenueReport {
+  range: RevenueDateRange;
+  days: RevenueDailyRow[];
+  totals: Omit<RevenueDailyRow, 'date'>;
+}
+
+export interface RevenueOrder {
+  id: string;
+  orderNumber: string;
+  channel: RevenueChannel;
+  customer: string;
+  createdAt: string;
+  revenueAt: string;
+  estimatedDate: boolean;
+  paymentStatus: 'PAID';
+  revenueCents: number;
+  href: string;
+  invoices: {
+    id: string;
+    number: string;
+    type: 'INVOICE' | 'CORRECTIVE_INVOICE';
+    status: 'GENERATING' | 'ISSUED' | 'FAILED' | 'SUPERSEDED';
+  }[];
+}
+
+export interface RevenueDayDetail {
+  date: string;
+  channel: RevenueScope;
+  total: RevenueTotal;
+  orders: RevenueOrder[];
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export type Product = {
   id: string;
   name: string;
