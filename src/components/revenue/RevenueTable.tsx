@@ -21,8 +21,8 @@ export function RevenueTable({ days, channel, totals, onOpenDay }: RevenueTableP
   const combined = channel === 'COMBINED';
   const key = revenueKey(channel);
   const label = revenueLabel(channel);
-  // Channel tables list only days with sales; the combined table keeps every calendar day.
-  const rows = (combined ? days : days.filter((day) => day[key].orderCount > 0)).slice().reverse();
+  // Tables list only days with paid orders; charts keep every calendar day.
+  const rows = days.filter((day) => day[key].orderCount > 0).slice().reverse();
   return (
     <section aria-label={`Ingresos diarios ${label}`} className="overflow-hidden rounded-2xl border border-dark-border bg-dark-surface">
       <h2 className={`p-5 text-lg font-semibold ${channel === 'B2B' ? 'text-sky-300' : 'text-premium-gold'}`}>
@@ -48,8 +48,8 @@ export function RevenueTable({ days, channel, totals, onOpenDay }: RevenueTableP
           <tbody className="divide-y divide-dark-border">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-text-secondary">
-                  No hay pedidos {label} pagados en este periodo.
+                <td colSpan={combined ? 8 : 4} className="px-4 py-6 text-center text-text-secondary">
+                  No hay pedidos pagados{combined ? '' : ` ${label}`} en este periodo.
                 </td>
               </tr>
             ) : null}

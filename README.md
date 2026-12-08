@@ -81,8 +81,8 @@ Open `/admin/revenue` from the admin landing card or navigation. The dashboard
 defaults to separate B2C/B2B charts and daily tables for the last seven calendar
 days, including today. Shared date filters apply to both channels. The combined
 view uses the same server-calculated data without refetching or resetting dates.
-Charts and the combined table include zero-revenue days; the separate B2C and
-B2B daily tables list only days with at least one paid order.
+Charts include zero-revenue days; the daily tables (separate and combined) list
+only days with at least one paid order.
 
 - **Channel identification:** retail `Order` rows are B2C; `B2bOrder` rows are B2B,
   linked to `B2bCustomer`. Customer emails and order numbers are not classifiers.
