@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AdminNav } from '@/components/AdminNav';
 import { getTrackingUrl, getProviderLabel } from '@/lib/shipping/tracking-urls';
 import { ORDER_ITEM_VARIANT_LABEL, getOrderItemVariant } from '@/lib/orders/items';
+import { CopyToClipboardButton, formatShippingAddress } from '@/app/admin/orders/CopyToClipboardButton';
 
 type OrderStatus = 'PROCESSING' | 'SHIPPED' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'DEVUELTO';
 type PaymentStatus = 'PENDING_PAYMENT' | 'PAID' | 'PAYMENT_FAILED' | 'CANCELLED';
@@ -481,9 +482,6 @@ export default function AdminOrdersPage() {
                     <th className="px-4 py-3 text-left font-semibold">
                       Contacto
                     </th>
-                    <th className="px-4 py-3 text-left font-semibold">
-                      Dirección de envío
-                    </th>
                     <th className="px-4 py-3 text-right font-semibold">Total</th>
                     <th className="px-4 py-3 text-center font-semibold">
                       Estado de pago
@@ -497,7 +495,7 @@ export default function AdminOrdersPage() {
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={9}
+                        colSpan={8}
                         className="px-4 py-12 text-center text-text-muted"
                       >
                         Cargando...
@@ -506,7 +504,7 @@ export default function AdminOrdersPage() {
                   ) : orders.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={9}
+                        colSpan={8}
                         className="px-4 py-12 text-center text-text-muted"
                       >
                         No hay pedidos.
@@ -535,7 +533,15 @@ export default function AdminOrdersPage() {
                               </span>
                             </td>
                             <td className="px-4 py-3 font-mono font-semibold text-text-primary">
-                              {order.orderNumber}
+                              <Link
+                                href={`/admin/orders/${order.id}`}
+                                onClick={(event) => event.stopPropagation()}
+                                className="text-premium-gold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold rounded"
+                                title="Ver detalle del pedido"
+                                aria-label={`Ver detalle del pedido ${order.orderNumber}`}
+                              >
+                                {order.orderNumber}
+                              </Link>
                               <div className="mt-1 flex flex-wrap gap-1 font-sans">
                                 {(() => {
                                   const label = getShippingTypeLabel(order);
@@ -572,41 +578,33 @@ export default function AdminOrdersPage() {
                               {dateFmt.format(new Date(order.createdAt))}
                             </td>
                             <td className="px-4 py-3 font-medium text-text-primary">
-                              {order.fullName}
+                              <div className="flex items-center gap-1">
+                                <span>{order.fullName}</span>
+                                <CopyToClipboardButton value={order.fullName} label="el nombre" />
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-text-secondary">
                               <div className="flex flex-col gap-0.5">
-                                <a
-                                  href={`mailto:${order.email}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="text-premium-gold hover:underline truncate max-w-[200px]"
-                                >
-                                  {order.email}
-                                </a>
-                                <a
-                                  href={`tel:${order.phone}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="text-text-secondary hover:underline"
-                                >
-                                  {order.phone}
-                                </a>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 text-text-secondary max-w-[280px]">
-                              <div className="truncate">
-                                {order.shippingAddress}
-                              </div>
-                              <div className="text-xs text-text-muted truncate">
-                                {order.shippingPostalCode}{' '}
-                                {order.shippingLocality}
-                                {order.shippingLocality &&
-                                order.shippingCity &&
-                                order.shippingLocality !== order.shippingCity
-                                  ? `, ${order.shippingCity}`
-                                  : ''}
-                                {order.shippingProvince
-                                  ? ` (${order.shippingProvince})`
-                                  : ''}
+                                <div className="flex items-center gap-1">
+                                  <a
+                                    href={`mailto:${order.email}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-premium-gold hover:underline truncate max-w-[200px]"
+                                  >
+                                    {order.email}
+                                  </a>
+                                  <CopyToClipboardButton value={order.email} label="el correo electrónico" />
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <a
+                                    href={`tel:${order.phone}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-text-secondary hover:underline"
+                                  >
+                                    {order.phone}
+                                  </a>
+                                  <CopyToClipboardButton value={order.phone} label="el teléfono" />
+                                </div>
                               </div>
                             </td>
                             <td className="px-4 py-3 text-right font-bold text-text-primary whitespace-nowrap">
@@ -683,26 +681,18 @@ export default function AdminOrdersPage() {
                           </tr>
                           {isOpen && (
                             <tr className="bg-dark-bgSecondary">
-                              <td colSpan={9} className="px-6 py-4">
+                              <td colSpan={8} className="px-6 py-4">
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                   <div>
                                     <h4 className="text-xs font-bold uppercase tracking-wide text-text-muted mb-2">
                                       Dirección completa
                                     </h4>
-                                    <p className="text-sm text-text-secondary leading-relaxed">
-                                      {order.shippingAddress}
-                                      <br />
-                                      {order.shippingPostalCode}{' '}
-                                      {order.shippingLocality}
-                                      {order.shippingLocality &&
-                                      order.shippingCity &&
-                                      order.shippingLocality !==
-                                        order.shippingCity
-                                        ? `, ${order.shippingCity}`
-                                        : ''}
-                                      <br />
-                                      {order.shippingProvince}
-                                    </p>
+                                    <div className="flex items-start gap-1">
+                                      <p className="whitespace-pre-line text-sm text-text-secondary leading-relaxed">
+                                        {formatShippingAddress(order)}
+                                      </p>
+                                      <CopyToClipboardButton value={formatShippingAddress(order)} label="la dirección" />
+                                    </div>
                                   </div>
                                   <div>
                                     <h4 className="text-xs font-bold uppercase tracking-wide text-text-muted mb-2">
