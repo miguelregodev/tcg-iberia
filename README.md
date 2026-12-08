@@ -75,6 +75,14 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### B2B final invoices
+
+New final invoice PDFs show the customer's business name, tax ID and billing
+address, without contact details or a separate shipping address. When the
+billing address is empty, the customer's shipping address is used as the
+billing address. Already stored PDFs remain unchanged, including those
+recovered during a retry.
+
 ### B2B Email Campaigns
 
 Open **B2B > Campañas B2B** to select subscribed customers, compose a message

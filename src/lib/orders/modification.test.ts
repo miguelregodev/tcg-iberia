@@ -20,14 +20,13 @@ const stockProduct: CatalogProduct = {
 };
 
 describe('getModificationBlockReason', () => {
-  it('allows paid processing orders without shipment or loyalty/party links', () => {
-    expect(getModificationBlockReason(paidOrder)).toBeNull();
+  it.each([null, 'shipment'])('allows paid processing orders with shipmentId=%s and no loyalty/party links', (shipmentId) => {
+    expect(getModificationBlockReason({ ...paidOrder, shipmentId })).toBeNull();
   });
 
   it.each([
     [{ paymentStatus: 'PENDING_PAYMENT' }],
     [{ status: 'SHIPPED' }],
-    [{ shipmentId: 'shipment' }],
     [{ loyaltyReward: { id: 'reward' } }],
     [{ partyParticipation: { id: 'party' } }],
   ])('blocks orders that do not meet the rules: %o', (override) => {

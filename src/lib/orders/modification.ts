@@ -54,7 +54,6 @@ export function calculateModificationTotals(items: PricedItem[], totalAmount: nu
 export function getModificationBlockReason(order: ModifiableOrderState): string | null {
   if (order.paymentStatus !== 'PAID') return 'Solo se pueden modificar pedidos pagados.';
   if (order.status !== 'PROCESSING') return 'Solo se pueden modificar pedidos en preparación.';
-  if (order.shipmentId) return 'El pedido está incluido en un envío agrupado.';
   if (order.loyaltyPurchase || order.loyaltyRedemption || order.loyaltyReward) {
     return 'El pedido tiene operaciones de fidelización asociadas.';
   }

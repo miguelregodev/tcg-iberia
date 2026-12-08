@@ -19,6 +19,21 @@ const order = {
 beforeEach(() => vi.resetAllMocks());
 
 describe('admin order original total', () => {
+  it('allows editing a paid processing order already included in a grouped shipment', async () => {
+    mocks.findOrder.mockResolvedValue({
+      ...order,
+      shipmentId: 'shipment',
+      shipment: { shipmentNumber: 'SHIP-1', paymentStatus: 'PAID', shippingCost: 2, merchandiseTotal: 12, orders: [] },
+      modifications: [],
+    });
+    const response = await GET(request, context);
+    expect(await response.json()).toMatchObject({
+      modificationBlockReason: null,
+      shipmentId: 'shipment',
+      shipment: { shipmentNumber: 'SHIP-1', shippingCost: 2, merchandiseTotal: 12 },
+    });
+  });
+
   it('uses the current total when there is no modification history', async () => {
     mocks.findOrder.mockResolvedValue({ ...order, modifications: [] });
     const response = await GET(request, context);
