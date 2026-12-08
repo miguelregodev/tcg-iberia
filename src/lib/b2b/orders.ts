@@ -30,7 +30,7 @@ import type {
 } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
 import { db } from '@/lib/db';
-import { changeB2bInventory } from './inventory';
+import { B2B_INVENTORY_TX_OPTIONS, changeB2bInventory, reconcileB2bInventory } from './inventory';
 import { getTrackingUrl } from '@/lib/shipping/tracking-urls';
 import type {
   B2bAdminDocumentView,
@@ -207,7 +207,7 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
         });
       }
       return { order: created, pricing, duplicate: false };
-    });
+    }, B2B_INVENTORY_TX_OPTIONS);
     return result;
   } catch (err) {
     if (input.idempotencyKey && ((err as { code?: string })?.code === 'P2002' || err instanceof B2bServiceError)) {
@@ -268,7 +268,7 @@ async function applyGuardedUpdate(
     if (release) await changeB2bInventory(tx, readOrderItems(order.items), 'restore', actor, order.id);
     for (const e of events) await recordB2bOrderEvent(tx, order.id, e.type, actor, e.metadata);
     return tx.b2bOrder.findUniqueOrThrow({ where: { id: order.id }, include: { customer: true } });
-  });
+  }, B2B_INVENTORY_TX_OPTIONS);
 }
 
 export interface ModifyB2bOrderInput {
@@ -306,14 +306,15 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
       data: { inventoryDebited: true, inventoryVersion: { increment: 1 } },
     });
     if (claimed.count !== 1) throw new B2bServiceError('El pedido ha cambiado. Recarga e inténtalo de nuevo.', 409);
-    if (order.inventoryDebited) await changeB2bInventory(tx, readOrderItems(order.items), 'restore', input.actor, order.id);
     const products = await loadPricingProducts(parsedLines.lines.map((l) => l.productId), tx);
     const pricing = priceB2bOrder(parsedLines.lines, products, { shippingCostCents: shipping.cents, surchargeRate: surchargeRateFor(order.customer) });
     if (pricing.rejections.length > 0) {
       throw new B2bServiceError('Hay variantes sin precio o sin stock suficiente. Revisa el pedido.', 422);
     }
 
-    await changeB2bInventory(tx, pricing.items, 'debit', input.actor, order.id);
+    // Only variants whose stocked quantity changed touch the inventory; legacy
+    // orders that never debited are treated as holding nothing.
+    await reconcileB2bInventory(tx, order.inventoryDebited ? readOrderItems(order.items) : [], pricing.items, input.actor, order.id);
     const updated = await tx.b2bOrder.update({
       where: { id: order.id },
       data: {
@@ -337,7 +338,7 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
       shippingCost: pricing.shippingCost,
     });
     return updated;
-  });
+  }, B2B_INVENTORY_TX_OPTIONS);
 }
 
 export async function acceptB2bOrder(orderId: string, actor: string): Promise<OrderWithCustomer> {

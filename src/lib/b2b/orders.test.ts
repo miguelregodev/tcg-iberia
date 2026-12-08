@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
     b2bOrderEvent: { create: vi.fn() },
     sequence: { update: vi.fn() },
     product: { findMany: vi.fn(), updateMany: vi.fn() },
-    b2bInventoryMovement: { create: vi.fn() },
+    b2bInventoryMovement: { create: vi.fn(), createMany: vi.fn() },
     $transaction: vi.fn(),
   };
   return { db, shippedEmail: vi.fn(), captureException: vi.fn() };

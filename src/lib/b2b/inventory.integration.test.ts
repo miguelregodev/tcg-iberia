@@ -146,6 +146,30 @@ describe.skipIf(!url)('B2B inventory on isolated PostgreSQL', () => {
     expect(await stock()).toMatchObject({ stock: 1, noShrinkStock: 2 });
   });
 
+  it('adds in-stock and pre-order products to an existing order and reloads the admin detail', async () => {
+    const { order } = await purchase('SEALED', 1);
+    const incoming = await db.product.create({
+      data: { name: 'Incoming', slug: `incoming-${randomUUID()}`, description: 'Test', price: 50, b2bPrice: 60.5, stock: 0 },
+    });
+    productIds.push(incoming.id);
+    await orders.modifyB2bOrder({
+      orderId: order.id, actor, rawShippingCost: 0,
+      rawItems: [
+        { productId: product.id, variant: 'SEALED', quantity: 2, discountPercent: 0, preorder: false },
+        { productId: product.id, variant: 'NO_SHRINK', quantity: 1, discountPercent: 0, preorder: false },
+        { productId: incoming.id, variant: 'SEALED', quantity: 6, discountPercent: 0, preorder: true },
+      ],
+    });
+    expect(await stock()).toMatchObject({ stock: 2, noShrinkStock: 1 });
+    expect((await db.product.findUniqueOrThrow({ where: { id: incoming.id } })).stock).toBe(0);
+    const detail = await orders.getAdminB2bOrderDetail(order.id);
+    expect(detail.items.find((i) => i.productId === incoming.id)).toMatchObject({ quantity: 6, preorder: true });
+
+    await orders.cancelB2bOrder({ orderId: order.id, actor, by: 'admin', reason: null });
+    expect(await stock()).toMatchObject({ stock: 4, noShrinkStock: 2 });
+    expect((await db.product.findUniqueOrThrow({ where: { id: incoming.id } })).stock).toBe(0);
+  });
+
   it('a failed edit leaves the previous snapshot and inventory intact', async () => {
     const { order } = await purchase('NO_SHRINK', 2);
     await expect(orders.modifyB2bOrder({
