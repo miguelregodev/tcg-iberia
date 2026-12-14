@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseOrderLines, parseShippingCost, priceB2bOrder, type PricingProduct } from './pricing';
+import { readCustomerOrderItems } from './snapshots';
+import { b2bLineDescription } from './variants';
 
 const product = (over: Partial<PricingProduct> = {}): PricingProduct => ({
   id: 'p1',
@@ -95,6 +97,46 @@ describe('priceB2bOrder', () => {
 });
 
 describe('parseOrderLines', () => {
+  it('accepts separate manual lines only in the admin flow and preserves their snapshots', () => {
+    const raw = [
+      { custom: true, name: '  Custom box  ', quantity: 3, unitPriceEur: 12.35, discountPercent: 10 },
+      { custom: true, name: 'Custom box', quantity: 1, unitPriceEur: 20 },
+      { productId: 'p1', quantity: 1, unitPriceEur: 1 },
+    ];
+    const parsed = parseOrderLines(raw, { strict: true, allowDiscount: true, allowCustom: true });
+    expect(parsed.errors).toEqual([]);
+    const pricing = priceB2bOrder(parsed.lines, new Map([['p1', product()]]), { shippingCostCents: 500, surchargeRate: 0.052 });
+    expect(pricing.rejections).toEqual([]);
+    expect(pricing.items).toHaveLength(3);
+    expect(pricing.items[0]).toMatchObject({
+      custom: true, productId: '', name: 'Custom box', variant: null, sku: null,
+      quantity: 3, unitPriceEur: 12.35, discountAmountEur: 3.71, lineTotal: 33.34,
+    });
+    expect(pricing.items[2].unitPriceEur).toBe(100);
+    expect(pricing).toMatchObject({ subtotal: 153.34, ivaAmount: 33.25, surchargeAmount: 8.23, total: 199.82 });
+    const restored = readCustomerOrderItems(JSON.parse(JSON.stringify(pricing.items)));
+    expect(restored).toEqual(pricing.items);
+    expect(b2bLineDescription(restored[0])).toBe('Custom box');
+    const customer = parseOrderLines(raw, { strict: false, allowDiscount: false });
+    expect(customer.errors).toHaveLength(2);
+    expect(customer.lines).toEqual([{ productId: 'p1', variant: 'SEALED', quantity: 1, discountPercent: 0 }]);
+  });
+
+  it.each([
+    { name: ' ' }, { name: 'x'.repeat(201) }, { name: 'Box\nInjected' },
+    { unitPriceEur: 0 }, { unitPriceEur: -1 }, { unitPriceEur: 1.234 },
+    { unitPriceEur: Infinity }, { unitPriceEur: NaN }, { unitPriceEur: null }, { unitPriceEur: true },
+    { unitPriceEur: 10000.01 }, { quantity: 0 }, { quantity: 1.5 }, { quantity: 1000 },
+    { productId: 'p1' }, { variant: 'SEALED' }, { preorder: true }, { custom: 'true' },
+  ])('rejects invalid manual input %j', (patch) => {
+    const parsed = parseOrderLines(
+      [{ custom: true, name: 'Box', quantity: 1, unitPriceEur: 12.35, ...patch }],
+      { strict: true, allowDiscount: true, allowCustom: true }
+    );
+    expect(parsed.errors).toHaveLength(1);
+    expect(parsed.lines).toEqual([]);
+  });
+
   it('strict mode reports invalid quantities, discounts and duplicates', () => {
     const { errors } = parseOrderLines(
       [

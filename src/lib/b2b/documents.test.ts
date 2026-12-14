@@ -47,6 +47,7 @@ import {
   sanitizeTaxId,
 } from './documents';
 import { generateB2bDocumentPdf } from './invoice-pdf';
+import { parseOrderLines, priceB2bOrder } from './pricing';
 
 const customer = {
   id: 'cust-1',
@@ -155,6 +156,34 @@ describe('file naming', () => {
 });
 
 describe('document payload & PDF', () => {
+  it.each(['QUOTATION', 'INVOICE'] as const)('renders custom items and exact prices in a %s from the saved snapshot', async (type) => {
+    const parsed = parseOrderLines(
+      [{ custom: true, name: 'Caja personalizada', quantity: 3, unitPriceEur: 12.35 }],
+      { strict: true, allowDiscount: true, allowCustom: true }
+    );
+    const pricing = priceB2bOrder(parsed.lines, new Map());
+    const payload = buildDocumentPayload({
+      type, number: type === 'INVOICE' ? 'FAC-123' : 'PRES-123',
+      issuedAt: new Date('2026-11-19T17:30:45Z'),
+      order: makeOrder(JSON.parse(JSON.stringify(pricing))) as never,
+      customer,
+    });
+    expect(payload.items[0]).toMatchObject({
+      custom: true, name: 'Caja personalizada', quantity: 3, unitPriceEur: 12.35, lineTotal: 37.05,
+    });
+    expect(payload.total).toBe(44.83);
+    const text = await readPdfText(await generateB2bDocumentPdf(payload));
+    expect(text).toContain('Caja personalizada');
+    expect(text.split('\n')).toContain('3');
+    expect(text).toContain('12,35');
+    expect(text).toContain('37,05');
+    expect(text).toContain('7,78');
+    expect(text).toContain('44,83');
+    expect(text).not.toContain('Sellado');
+    expect(text).not.toContain('No Shrink');
+    expect(mocks.db.product.findMany).not.toHaveBeenCalled();
+  });
+
   it('is built from the order snapshot, never the live catalog', () => {
     const payload = buildDocumentPayload({
       type: 'INVOICE',

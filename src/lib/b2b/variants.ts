@@ -53,6 +53,7 @@ export function lowestB2bPrice(product: B2bVariantProduct | undefined): number |
   return prices.length ? Math.min(...prices) : null;
 }
 
-export function b2bLineDescription(item: { name: string; variant?: B2bProductVariant | null }): string {
+export function b2bLineDescription(item: { name: string; variant?: B2bProductVariant | null; custom?: boolean }): string {
+  if (item.custom) return item.name;
   return `${item.name} - ${B2B_VARIANT_LABEL[item.variant ?? 'SEALED']}`;
 }

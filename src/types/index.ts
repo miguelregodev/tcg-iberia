@@ -211,6 +211,8 @@ export type B2bShippingProviderValue = 'CORREOS' | 'CORREOS_EXPRESS' | 'MRW' | '
  * Optional fields are missing on legacy rows.
  */
 export interface B2bOrderLineSnapshot {
+  /** Custom lines have no catalog product: productId is empty and custom is true. */
+  custom?: boolean;
   productId: string;
   name: string;
   sku?: string | null;

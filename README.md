@@ -117,6 +117,20 @@ PostgreSQL integration tests are opt-in: set `RUN_REVENUE_INTEGRATION_TESTS=1`
 and point **both** `DATABASE_URL` and `DIRECT_URL` only at a dedicated, migrated
 local database named `tcg_revenue_test` before running that command.
 
+### B2B custom order items
+
+In the admin create/edit order form, type a product name in **Añadir producto**.
+If there are no matches, choose **Añadir «nombre» manualmente** (or press Enter),
+then enter the name, quantity and unit price **excluding VAT**. Custom items can
+be mixed with catalog products, edited or removed. Prices must be positive, have
+at most two decimal places and not exceed EUR 10,000.
+
+Custom items are saved only within the order snapshot: they do not create catalog
+products or change stock. Quotes, proformas and invoices include their saved names,
+quantities and prices, with the usual discounts, VAT and equivalence surcharge.
+After editing an order, reissue its preliminary documents as usual; existing fiscal
+documents remain immutable. No database migration is needed.
+
 ### B2B final invoices
 
 New final invoice PDFs show the customer's business name, tax ID and billing

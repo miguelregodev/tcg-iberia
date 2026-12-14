@@ -3,7 +3,7 @@
 /**
  * Admin "create B2B order" flow:
  *   1. search & select a B2B customer (company / email / NIF),
- *   2. search catalog products and build lines (quantity, optional discount),
+ *   2. search catalog products or add custom lines (name, net price, quantity),
  *   3. shipping cost + notes,
  *   4. optional automatic document (final invoice vs. preliminary proforma /
  *      quotation — clearly distinguished),
@@ -16,6 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { B2bOrderLineSnapshot, B2bProductVariant } from '@/types';
 import { b2bLineKey, B2B_VARIANT_LABEL } from '@/lib/b2b/variants';
+import { B2B_MAX_CUSTOM_NAME_LENGTH, B2B_MAX_CUSTOM_PRICE } from '@/lib/b2b/pricing';
 import {
   Badge,
   Modal,
@@ -71,6 +72,8 @@ interface ProductOption {
 }
 
 interface DraftLine {
+  custom?: true;
+  unitPriceEur?: string;
   product: ProductOption;
   quantity: string;
   discountPercent: string;
@@ -125,6 +128,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
 
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [lines, setLines] = useState<DraftLine[]>([]);
 
   const [shippingCost, setShippingCost] = useState('0');
@@ -155,9 +159,14 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
         if (!controller.signal.aborted) setCustomersLoading(false);
       });
     fetch('/api/admin/b2b/products', { signal: controller.signal, cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { products: [] }))
-      .then((d: { products: ProductOption[] }) => setProducts(d.products ?? []))
-      .catch(() => undefined)
+      .then((r) => {
+        if (!r.ok) throw new Error('No se pudo cargar el catálogo de productos.');
+        return r.json();
+      })
+      .then((d: { products: ProductOption[] }) => setProducts(d.products))
+      .catch(() => {
+        if (!controller.signal.aborted) setProductsError('No se pudo cargar el catálogo de productos. Vuelve a abrir el formulario para reintentar.');
+      })
       .finally(() => {
         if (!controller.signal.aborted) setProductsLoading(false);
       });
@@ -204,28 +213,40 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
   const updateLine = (id: string, patch: Partial<DraftLine>) =>
     setLines((prev) => prev.map((l) => (b2bLineKey(l.product.id, l.product.variant) === id ? { ...l, ...patch } : l)));
 
+  const addCustomItem = (name: string) => {
+    setLines((prev) => [...prev, {
+      custom: true,
+      product: { id: crypto.randomUUID(), name, variant: 'SEALED', sku: '', language: '', imageUrl: null, stock: 0, unitPriceEur: null },
+      unitPriceEur: '',
+      quantity: '1',
+      discountPercent: '',
+      preorder: false,
+    }]);
+  };
+
   const payloadItems = useMemo(
     () =>
       lines.map((l) => ({
-        productId: l.product.id,
-        variant: l.product.variant,
+        ...(l.custom
+          ? { custom: true, name: l.product.name, unitPriceEur: Number(l.unitPriceEur) }
+          : { productId: l.product.id, variant: l.product.variant, preorder: l.preorder }),
         quantity: Number(l.quantity),
         discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
-        preorder: l.preorder,
       })),
     [lines]
   );
 
   // ── Server-side preview (debounced) ─────────────────────────────────────
   useEffect(() => {
+    setPreview(null);
     if (lines.length === 0) {
-      setPreview(null);
       setPreviewError(null);
+      setPreviewLoading(false);
       return;
     }
+    setPreviewLoading(true);
     const controller = new AbortController();
     const t = setTimeout(async () => {
-      setPreviewLoading(true);
       try {
         const res = await fetch('/api/admin/b2b/orders/preview', {
           method: 'POST',
@@ -337,7 +358,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
   return (
     <Modal
       title="Nuevo pedido B2B"
-      subtitle="Los precios, el IVA y los totales se calculan en el servidor con las tarifas B2B vigentes."
+      subtitle="El servidor calcula los totales con las tarifas B2B o los precios sin IVA de los artículos manuales."
       onClose={onClose}
       wide
       footer={
@@ -425,12 +446,14 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
           <SearchableSelect
             id="b2b-create-product"
             label="Añadir producto"
-            hint="Solo se muestran productos con precio B2B. Los productos sin stock se añaden como preventa (no descuentan inventario)."
+            hint="Busca un producto o escribe un nombre sin coincidencias para añadirlo manualmente, sin guardarlo en el catálogo. Precios sin IVA. Los productos sin stock se añaden como preventa."
             placeholder="Selecciona o busca…"
             options={productOptions}
             loading={productsLoading}
             emptyMessage="Ningún producto con precio B2B coincide"
             onSelect={(o) => addProduct(o.data)}
+            onCreateOption={productsError ? undefined : addCustomItem}
+            maxLength={B2B_MAX_CUSTOM_NAME_LENGTH}
             renderOption={(o) => (
               <span className="flex items-center justify-between gap-3">
                 <span className="min-w-0">
@@ -446,6 +469,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
               </span>
             )}
           />
+          {productsError && <p role="alert" className="mt-2 text-sm text-danger">{productsError}</p>}
 
           {lines.length > 0 && (
             <div className="mt-4 overflow-x-auto">
@@ -465,13 +489,33 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                   {lines.map((l) => (
                     <tr key={b2bLineKey(l.product.id, l.product.variant)}>
                       <td className="py-2 pr-2">
-                        <div className="text-text-primary truncate max-w-[24rem]">{l.product.name} - {B2B_VARIANT_LABEL[l.product.variant]}</div>
+                        {l.custom ? (
+                          <input
+                            aria-label={`Nombre de ${l.product.name}`}
+                            className={inputClass}
+                            maxLength={B2B_MAX_CUSTOM_NAME_LENGTH}
+                            value={l.product.name}
+                            onChange={(e) => updateLine(b2bLineKey(l.product.id, l.product.variant), { product: { ...l.product, name: e.target.value } })}
+                          />
+                        ) : <div className="text-text-primary truncate max-w-[24rem]">{l.product.name} - {B2B_VARIANT_LABEL[l.product.variant]}</div>}
                         <div className="text-xs text-text-muted">
-                          Ref. {l.product.sku} · {l.preorder ? 'Preventa: no descuenta stock' : `Stock ${l.product.stock}`}
+                          {l.custom ? 'Artículo manual · no se guarda en el catálogo' : `Ref. ${l.product.sku} · ${l.preorder ? 'Preventa: no descuenta stock' : `Stock ${l.product.stock}`}`}
                         </div>
                       </td>
                       <td className="py-2 px-2 text-right font-mono text-text-secondary">
-                        {l.product.unitPriceEur === null ? '—' : eurFmt.format(l.product.unitPriceEur)}
+                        {l.custom ? (
+                          <input
+                            type="number"
+                            min="0.01"
+                            max={B2B_MAX_CUSTOM_PRICE}
+                            step="0.01"
+                            inputMode="decimal"
+                            aria-label={`Precio unitario sin IVA de ${l.product.name}`}
+                            className={`${inputClass} w-28 text-right`}
+                            value={l.unitPriceEur}
+                            onChange={(e) => updateLine(b2bLineKey(l.product.id, l.product.variant), { unitPriceEur: e.target.value })}
+                          />
+                        ) : l.product.unitPriceEur === null ? '—' : eurFmt.format(l.product.unitPriceEur)}
                       </td>
                       <td className="py-2 px-2 text-right">
                         <label className="sr-only" htmlFor={`qty-${b2bLineKey(l.product.id, l.product.variant)}`}>Cantidad de {l.product.name}</label>
@@ -479,7 +523,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                           id={`qty-${b2bLineKey(l.product.id, l.product.variant)}`}
                           type="number"
                           min={1}
-                          max={l.preorder ? 999 : Math.min(999, l.product.stock)}
+                          max={l.custom || l.preorder ? 999 : Math.min(999, l.product.stock)}
                           step={1}
                           inputMode="numeric"
                           className={`${inputClass} w-24 text-right`}
@@ -503,13 +547,13 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
                         />
                       </td>
                       <td className="py-2 px-2 text-center">
-                        <input
+                        {!l.custom && <input
                           type="checkbox"
                           className="h-4 w-4 accent-premium-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
                           aria-label={`Preventa de ${l.product.name} (no descuenta stock)`}
                           checked={l.preorder}
                           onChange={(e) => updateLine(b2bLineKey(l.product.id, l.product.variant), { preorder: e.target.checked })}
-                        />
+                        />}
                       </td>
                       <td className="py-2 pl-2 text-right">
                         <button

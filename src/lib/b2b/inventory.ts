@@ -8,6 +8,7 @@ interface InventoryLine {
   variant?: B2bProductVariant | null;
   quantity: number;
   preorder?: boolean;
+  custom?: boolean;
 }
 
 export async function auditInventoryAdjustment(
@@ -81,7 +82,7 @@ async function applyInventoryDeltas(
   }
 }
 
-/** Pre-order lines are skipped in both directions: they were never debited. */
+/** Custom and pre-order lines were never debited and are skipped in both directions. */
 export async function changeB2bInventory(
   tx: Prisma.TransactionClient,
   lines: InventoryLine[],
@@ -91,7 +92,7 @@ export async function changeB2bInventory(
 ): Promise<void> {
   const sign = direction === 'debit' ? -1 : 1;
   const deltas = lines
-    .filter((line) => !line.preorder)
+    .filter((line) => !line.preorder && !line.custom)
     .map(validLine)
     .map(({ productId, variant, quantity }) => ({ productId, variant, delta: sign * quantity }));
   await applyInventoryDeltas(tx, deltas, actor, orderId);
@@ -111,7 +112,7 @@ export async function reconcileB2bInventory(
   const net = new Map<string, InventoryDelta>();
   const add = (lines: InventoryLine[], sign: 1 | -1) => {
     for (const line of lines) {
-      if (line.preorder) continue;
+      if (line.preorder || line.custom) continue;
       const { productId, variant, quantity } = validLine(line);
       const key = `${productId}:${variant}`;
       const entry = net.get(key) ?? { productId, variant, delta: 0 };

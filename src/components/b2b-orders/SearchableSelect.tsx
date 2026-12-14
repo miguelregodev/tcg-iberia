@@ -51,6 +51,8 @@ interface SearchableSelectProps<T> {
   onQueryChange?: (query: string) => void;
   initialQuery?: string;
   maxLength?: number;
+  /** Offer a manual entry only when a non-empty query has no matches. */
+  onCreateOption?: (name: string) => void;
 }
 
 export function normalizeSearch(text: string): string {
@@ -74,6 +76,7 @@ export function SearchableSelect<T>({
   onQueryChange,
   initialQuery = '',
   maxLength,
+  onCreateOption,
 }: SearchableSelectProps<T>) {
   const listId = useId();
   const [query, setQuery] = useState(initialQuery);
@@ -98,6 +101,15 @@ export function SearchableSelect<T>({
     const all = onQueryChange || tokens.length === 0 ? index : index.filter((e) => tokens.every((t) => e.haystack.includes(t)));
     return { matches: all.slice(0, maxVisible).map((e) => e.option), total: all.length };
   }, [index, query, maxVisible, onQueryChange]);
+
+  const canCreate = !!onCreateOption && !loading && total === 0 && query.trim().length > 0;
+  const createOption = () => {
+    if (!canCreate) return;
+    onCreateOption?.(query.trim());
+    setQuery('');
+    onQueryChange?.('');
+    setOpen(false);
+  };
 
   const scrollIntoView = (i: number) => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${i}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -139,7 +151,8 @@ export function SearchableSelect<T>({
       case 'Enter':
         if (open) {
           e.preventDefault();
-          choose(matches[active]);
+          if (canCreate) createOption();
+          else choose(matches[active]);
         }
         break;
       case 'Escape':
@@ -152,7 +165,7 @@ export function SearchableSelect<T>({
     }
   };
 
-  const activeId = open && matches[active] ? `${listId}-opt-${active}` : undefined;
+  const activeId = open && canCreate ? `${listId}-create` : open && matches[active] ? `${listId}-opt-${active}` : undefined;
 
   return (
     <div
@@ -247,7 +260,19 @@ export function SearchableSelect<T>({
             className="absolute z-20 top-full mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-dark-borderStrong bg-dark-surface shadow-2xl divide-y divide-dark-border"
           >
             {loading && <li className="px-3 py-2 text-sm text-text-muted">Cargando…</li>}
-            {!loading && matches.length === 0 && <li className="px-3 py-2 text-sm text-text-muted">{emptyMessage}</li>}
+            {!loading && matches.length === 0 && !canCreate && <li className="px-3 py-2 text-sm text-text-muted">{emptyMessage}</li>}
+            {canCreate && (
+              <li
+                id={`${listId}-create`}
+                role="option"
+                aria-selected="true"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={createOption}
+                className="px-3 py-2 text-sm text-text-primary bg-dark-surfaceHover cursor-pointer"
+              >
+                Añadir «{query.trim()}» manualmente
+              </li>
+            )}
             {!loading &&
               matches.map((o, i) => (
                 <li
@@ -282,7 +307,7 @@ export function SearchableSelect<T>({
         </p>
       )}
       <span className="sr-only" aria-live="polite">
-        {open && !loading ? `${total} resultado${total === 1 ? '' : 's'}` : ''}
+        {open && !loading ? canCreate ? 'Sin resultados. Pulsa Enter para añadir el artículo manualmente.' : `${total} resultado${total === 1 ? '' : 's'}` : ''}
       </span>
     </div>
   );
