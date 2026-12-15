@@ -43,7 +43,7 @@ describe.skipIf(!databaseUrl)('Multi-TCG catalogue on isolated PostgreSQL', () =
       { tcgId: 'one-piece', reference: 'one-piece-hidden', type: 'Booster Box', language: 'KOREAN', stock: 10, b2bPrice: 121, visible: false },
       { tcgId: 'dragon-ball', reference: 'dragon-ball', type: 'Booster Pack', language: 'ENGLISH', stock: 5 },
       { tcgId: 'disney-lorcana', reference: 'disney-lorcana', type: 'Booster Pack', language: 'ENGLISH', stock: 3 },
-      { tcgId: 'yugi-oh', reference: 'yugi-oh', type: 'Booster Box', language: 'SPANISH', stock: 2 },
+      { tcgId: 'yu-gi-oh', reference: 'yu-gi-oh', type: 'Booster Box', language: 'SPANISH', stock: 2 },
       { tcgId: 'pokemon', reference: 'mystery-pokemon', type: 'Mystery', language: 'JAPANESE', stock: 2, b2bPrice: 50 },
       { tcgId: 'pokemon', reference: 'mystery-pokemon-english', type: 'Mystery', language: 'ENGLISH', stock: 0, b2bPrice: 50 },
       { tcgId: 'disney-lorcana', reference: 'mystery-lorcana', type: 'Mystery', language: 'ENGLISH', stock: 0, b2bPrice: 50 },
@@ -89,6 +89,7 @@ describe.skipIf(!databaseUrl)('Multi-TCG catalogue on isolated PostgreSQL', () =
       ['booster-boxes', 'pokemon', 'JAPANESE'],
       ['booster-boxes', 'one-piece', 'JAPANESE'],
       ['booster-packs', 'dragon-ball', 'ENGLISH'],
+      ['booster-boxes', 'yu-gi-oh', 'SPANISH'],
     ]) {
       expect(await search({ category, tcg, language })).toMatchObject({
         total: 1, products: [{ id: productIds.get(tcg), tcg: { slug: tcg }, language }],
@@ -108,10 +109,11 @@ describe.skipIf(!databaseUrl)('Multi-TCG catalogue on isolated PostgreSQL', () =
     const path = '/api/products/facets?category=booster-boxes';
     const retail = await (await GET(request(path))).json();
     expect(retail.find((game: { slug: string }) => game.slug === 'one-piece')?.languages).toEqual(['ENGLISH', 'JAPANESE']);
+    expect(retail).toContainEqual({ slug: 'yu-gi-oh', name: 'Yu-Gi-Oh', languages: ['SPANISH'] });
     expect((await GET(request(`${path}&b2b=1`))).status).toBe(401);
     const wholesale = await (await GET(request(`${path}&b2b=1`, 'GET', undefined, wholesaleCookie))).json();
     expect(wholesale.find((game: { slug: string }) => game.slug === 'one-piece')?.languages.sort()).toEqual(['ENGLISH', 'JAPANESE']);
-    expect(wholesale.some((game: { slug: string }) => game.slug === 'yugi-oh')).toBe(false);
+    expect(wholesale.some((game: { slug: string }) => game.slug === 'yu-gi-oh')).toBe(false);
 
     const { getWholesaleCatalog } = await import('@/lib/b2b/catalog');
     const result = await getWholesaleCatalog({ category: 'booster-boxes', tcg: 'one-piece', language: 'ENGLISH', q: query });
@@ -137,6 +139,8 @@ describe.skipIf(!databaseUrl)('Multi-TCG catalogue on isolated PostgreSQL', () =
     expect(response.headers.get('Content-Type')).toContain('application/xml');
     const xml = await response.text();
     expect(xml).toContain('<loc>https://catalog.example.test/booster-boxes/one-piece/japanese</loc>');
+    expect(xml).toContain('<loc>https://catalog.example.test/booster-boxes/yu-gi-oh/spanish</loc>');
+    expect(xml).not.toContain('/booster-boxes/yugi-oh');
     expect(xml).toContain('<loc>https://catalog.example.test/booster-boxes?language=JAPANESE</loc>');
     expect(xml).not.toContain('tcg=');
     expect(xml).not.toContain('/booster-boxes/one-piece/korean');
@@ -144,6 +148,14 @@ describe.skipIf(!databaseUrl)('Multi-TCG catalogue on isolated PostgreSQL', () =
     expect(xml).not.toContain('/mystery-packs/pokemon/english');
     expect(xml).not.toContain('/mystery-packs/disney-lorcana');
     expect(xml).not.toContain('/b2b-catalog');
+  });
+
+  it('does not let admins reuse the old Yu-Gi-Oh slug for a separate game', async () => {
+    const { POST } = await import('@/app/api/admin/tcgs/route');
+    const response = await POST(request('/api/admin/tcgs', 'POST',
+      { name: 'Other Game', slug: 'yugi-oh' }, adminCookie));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('yu-gi-oh') });
   });
 
   it('changes an existing product to a new TCG, then hides it on deactivation without removing it', async () => {

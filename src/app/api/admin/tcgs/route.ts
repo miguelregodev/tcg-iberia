@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/b2b/admin-auth';
 import { B2bServiceError, b2bErrorResponse } from '@/lib/b2b/errors';
-import { TCG_SLUG_PATTERN } from '@/lib/products/catalog-filters';
+import { canonicalTcgSlug, TCG_SLUG_PATTERN } from '@/lib/products/catalog-filters';
 
 export async function GET(request: NextRequest) {
   if (!isAdminAuthenticated(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -22,6 +22,10 @@ export async function POST(request: NextRequest) {
     const slug = typeof body?.slug === 'string' ? body.slug.trim() : '';
     if (!name || name.length > 100 || slug.length > 100 || !TCG_SLUG_PATTERN.test(slug)) {
       throw new B2bServiceError('Indica un nombre y un slug válido (minúsculas, números y guiones).', 400);
+    }
+    const canonicalSlug = canonicalTcgSlug(slug);
+    if (slug !== canonicalSlug) {
+      throw new B2bServiceError(`Este slug está reservado. Usa «${canonicalSlug}».`, 409);
     }
     return NextResponse.json(await db.tcg.create({ data: { name, slug } }), { status: 201 });
   } catch (error) {

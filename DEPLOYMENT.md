@@ -224,9 +224,11 @@ npm run prisma:migrate
 
 ### Multi-TCG catalogue
 
-Before deploying the multi-TCG release, back up the target PostgreSQL database and test the committed migration on a staging copy. Run `npm run prisma:migrate` against the intended database (Vercel's existing build command also runs it), then `npm run prisma:generate` for local development. Do not generate a second migration for this change.
+Before deploying the multi-TCG release, back up the target PostgreSQL database and test the committed migrations on a staging copy. Run `npm run prisma:migrate` against the intended database (Vercel's existing build command also runs it), then `npm run prisma:generate` for local development.
 
 The migration seeds five TCGs and assigns the existing product rows to Pokémon without changing their IDs, prices, stocks, images, variants, or order snapshots. In **Admin → Productos → Gestionar juegos**, add new games with a permanent URL slug, or deactivate/reactivate a game without deleting it. Product create, duplicate, edit, and price-import creation all use the same game field. Deactivation hides a game's products from the storefront without changing historical orders and invoices.
+
+The [Yu-Gi-Oh correction migration](prisma/migrations/20261215140000_correct_yu_gi_oh_name/migration.sql) renames the seeded game in place, keeping its products and active status. New category links use `yu-gi-oh`; existing links with `yugi-oh` redirect to the corrected category URL. Search and wholesale filters still accept the old slug.
 
 Existing product paths and category URLs (including `?language=` links) remain valid. Category pages filter by game and language through SEO path segments, for example `/booster-boxes/one-piece/japanese`; query-string variants such as `/booster-boxes?tcg=one-piece&language=JAPANESE` permanently redirect (308) to that path. Set `NEXT_PUBLIC_APP_URL` to the canonical production origin for metadata, breadcrumbs, and `/sitemap.xml`. The sitemap lists public routes only; the wholesale catalogue (`/b2b-catalog?category=…&tcg=…&language=…`) requires an active B2B session and is not indexed.
 

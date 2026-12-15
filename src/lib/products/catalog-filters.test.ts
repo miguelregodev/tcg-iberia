@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { catalogHref, parseCatalogFilters, parseCatalogSegments } from './catalog-filters';
 
 describe('parseCatalogFilters', () => {
+  it('accepts the old Yu-Gi-Oh slug while generating canonical catalogue links', () => {
+    const filters = parseCatalogFilters({ category: 'booster-boxes', tcg: 'yugi-oh', language: 'SPANISH', q: 'dark magician' });
+    expect(filters).toEqual({ category: 'booster-boxes', tcg: 'yu-gi-oh', language: 'SPANISH', q: 'dark magician' });
+    expect(catalogHref('/booster-boxes', { ...filters, category: undefined }))
+      .toBe('/booster-boxes/yu-gi-oh/spanish?q=dark+magician');
+  });
+
   it('drops game and language for categories without game filters', () => {
     expect(parseCatalogFilters({ category: 'accesorios', tcg: 'pokemon', language: 'JAPANESE', q: 'sleeves' }))
       .toEqual({ category: 'accesorios', q: 'sleeves' });

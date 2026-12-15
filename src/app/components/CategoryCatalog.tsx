@@ -36,7 +36,8 @@ async function resolveCategoryRequest(category: string, { params, searchParams }
     category,
   });
   if (!filters) notFound();
-  const nonCanonical = inPath ? query.tcg !== undefined || query.language !== undefined
+  const nonCanonical = inPath
+    ? fromPath.tcg !== filters.tcg || query.tcg !== undefined || query.language !== undefined
     : query.tcg !== undefined || (rule.gameFilters === false && query.language !== undefined);
   const redirectTo = nonCanonical ? catalogHref(rule.href, { tcg: filters.tcg, language: filters.language, q: filters.q }) : undefined;
   return { rule, filters, redirectTo };

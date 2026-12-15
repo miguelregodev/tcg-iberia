@@ -33,6 +33,10 @@ export interface CatalogGame {
 export const TCG_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export type CatalogSearchParams = Record<string, string | string[] | undefined>;
 
+export function canonicalTcgSlug(slug: string): string {
+  return slug === 'yugi-oh' ? 'yu-gi-oh' : slug;
+}
+
 export function parseCatalogFilters(params: CatalogSearchParams): CatalogFilters | null {
   const { category, tcg, language, q } = params;
   if (
@@ -45,7 +49,12 @@ export function parseCatalogFilters(params: CatalogSearchParams): CatalogFilters
   if (category !== undefined && getCatalogCategory(category)?.gameFilters === false) {
     return { category, q: q?.trim().slice(0, 100) };
   }
-  return { category, tcg, language: language as Language | undefined, q: q?.trim().slice(0, 100) };
+  return {
+    category,
+    tcg: tcg === undefined ? undefined : canonicalTcgSlug(tcg),
+    language: language as Language | undefined,
+    q: q?.trim().slice(0, 100),
+  };
 }
 
 /** URL path segment for each language, e.g. `/booster-boxes/pokemon/japanese`. */
