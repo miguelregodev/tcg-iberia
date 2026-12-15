@@ -18,6 +18,7 @@ describe('changeB2bInventory pre-order lines', () => {
       [
         { productId: 'stocked', quantity: 2 },
         { productId: 'incoming', quantity: 10, preorder: true },
+        { productId: '', quantity: 3, custom: true },
       ],
       direction,
       'admin:test',
@@ -35,8 +36,8 @@ describe('reconcileB2bInventory', () => {
     const unchanged = Array.from({ length: 20 }, (_, i) => ({ productId: `p${i}`, quantity: 3 }));
     await reconcileB2bInventory(
       tx,
-      [...unchanged, { productId: 'reduced', quantity: 5 }],
-      [...unchanged, { productId: 'reduced', quantity: 2 }, { productId: 'added', quantity: 4 }, { productId: 'incoming', quantity: 9, preorder: true }],
+      [...unchanged, { productId: 'reduced', quantity: 5 }, { productId: '', quantity: 3, custom: true }],
+      [...unchanged, { productId: 'reduced', quantity: 2 }, { productId: 'added', quantity: 4 }, { productId: 'incoming', quantity: 9, preorder: true }, { productId: '', quantity: 7, custom: true }],
       'admin:test',
       'order-1'
     );

@@ -19,6 +19,7 @@ import type {
   B2bProductVariant,
 } from '@/types';
 import { b2bLineKey, B2B_VARIANT_LABEL } from '@/lib/b2b/variants';
+import { B2B_MAX_CUSTOM_NAME_LENGTH, B2B_MAX_CUSTOM_PRICE } from '@/lib/b2b/pricing';
 import {
   B2B_DOCUMENT_TYPE_LABEL,
   FISCAL_DOCUMENT_TYPES,
@@ -74,6 +75,8 @@ interface CatalogProduct {
 }
 
 interface EditLine {
+  custom?: boolean;
+  unitPriceEur?: string;
   productId: string;
   variant: B2bProductVariant;
   name: string;
@@ -329,7 +332,9 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
   const openEdit = () => {
     setEditLines(
       order.items.map((i) => ({
-        productId: i.productId,
+        productId: i.custom ? crypto.randomUUID() : i.productId,
+        custom: i.custom,
+        unitPriceEur: String(i.unitPriceEur),
         variant: i.variant ?? 'SEALED',
         name: i.name,
         sku: i.sku ?? '',
@@ -367,13 +372,18 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
     );
 
   const editQtyValid = (l: EditLine) => /^\d+$/.test(l.quantity) && Number(l.quantity) >= 1 && Number(l.quantity) <= 999;
+  const addCustomEditItem = (name: string) => setEditLines((prev) => [...prev, {
+    custom: true, productId: crypto.randomUUID(), variant: 'SEALED', name, sku: '',
+    unitPriceEur: '', quantity: '1', discountPercent: '', preorder: false,
+  }]);
   const editDiscountValid = (l: EditLine) =>
     l.discountPercent === '' || (Number.isFinite(Number(l.discountPercent)) && Number(l.discountPercent) >= 0 && Number(l.discountPercent) <= 100);
   const editShippingValue = editShipping.trim() === '' ? 0 : Number(editShipping);
   const editValid =
     editLines.length > 0 &&
     editLines.length <= 100 &&
-    editLines.every((l) => editQtyValid(l) && editDiscountValid(l)) &&
+    editLines.every((l) => editQtyValid(l) && editDiscountValid(l) &&
+      (!l.custom || (l.name.trim().length > 0 && Number(l.unitPriceEur) > 0 && Number(l.unitPriceEur) <= B2B_MAX_CUSTOM_PRICE))) &&
     Number.isFinite(editShippingValue) &&
     editShippingValue >= 0;
 
@@ -391,11 +401,11 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
       `${base}/modify`,
       {
         items: editLines.map((l) => ({
-          productId: l.productId,
-          variant: l.variant,
+          ...(l.custom
+            ? { custom: true, name: l.name, unitPriceEur: Number(l.unitPriceEur) }
+            : { productId: l.productId, variant: l.variant, preorder: l.preorder }),
           quantity: Number(l.quantity),
           discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
-          preorder: l.preorder,
         })),
         shippingCost: editShippingValue,
       },
@@ -962,6 +972,7 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                   <thead>
                     <tr className="text-left text-xs text-text-muted">
                       <th scope="col" className="py-1 pr-2 font-normal">Producto</th>
+                      <th scope="col" className="py-1 pr-2 font-normal">P. unit. (sin IVA)</th>
                       <th scope="col" className="py-1 pr-2 font-normal">Cantidad</th>
                       <th scope="col" className="py-1 pr-2 font-normal">Descuento %</th>
                       <th scope="col" className="py-1 pr-2 font-normal text-center">Preventa</th>
@@ -972,8 +983,34 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                     {editLines.map((l) => (
                       <tr key={b2bLineKey(l.productId, l.variant)}>
                         <td className="py-2 pr-2 text-text-primary">
-                          {l.name} - {B2B_VARIANT_LABEL[l.variant]}
+                          {l.custom ? (
+                            <>
+                              <input
+                                aria-label={`Nombre de ${l.name}`}
+                                className={inputClass}
+                                maxLength={B2B_MAX_CUSTOM_NAME_LENGTH}
+                                value={l.name}
+                                onChange={(e) => updateEditLine(b2bLineKey(l.productId, l.variant), { name: e.target.value })}
+                              />
+                              <span className="block text-xs text-text-muted">Artículo manual · sin inventario</span>
+                            </>
+                          ) : `${l.name} - ${B2B_VARIANT_LABEL[l.variant]}`}
                           {l.sku && <span className="block text-xs font-mono text-text-muted">{l.sku}</span>}
+                        </td>
+                        <td className="py-2 pr-2">
+                          {l.custom ? (
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0.01"
+                              max={B2B_MAX_CUSTOM_PRICE}
+                              step="0.01"
+                              aria-label={`Precio unitario sin IVA de ${l.name}`}
+                              className={`${inputClass} w-28`}
+                              value={l.unitPriceEur}
+                              onChange={(e) => updateEditLine(b2bLineKey(l.productId, l.variant), { unitPriceEur: e.target.value })}
+                            />
+                          ) : <span className="text-xs text-text-muted">Según catálogo</span>}
                         </td>
                         <td className="py-2 pr-2">
                           <input
@@ -1005,13 +1042,13 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
                           />
                         </td>
                         <td className="py-2 pr-2 text-center">
-                          <input
+                          {!l.custom && <input
                             type="checkbox"
                             className="h-4 w-4 accent-premium-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
                             aria-label={`Preventa de ${l.name} (no descuenta stock)`}
                             checked={l.preorder}
                             onChange={(e) => updateEditLine(b2bLineKey(l.productId, l.variant), { preorder: e.target.checked })}
-                          />
+                          />}
                         </td>
                         <td className="py-2 text-right">
                           <button
@@ -1032,12 +1069,14 @@ export function AdminB2bOrderDetailModal({ orderId, notify, onClose, onChanged }
               <SearchableSelect
                 id="b2b-edit-product"
                 label="Añadir producto"
-                hint="Solo se muestran productos con precio B2B. Los precios se recalculan con el catálogo actual. Marca «Preventa» para añadir productos sin stock (no descuentan inventario)."
+                hint="Los precios del catálogo se recalculan. Si el nombre no tiene coincidencias, puedes añadir un artículo manual con precio sin IVA, sin guardarlo en el catálogo."
                 placeholder="Selecciona o busca…"
                 options={catalogOptions}
                 loading={catalogLoading}
                 emptyMessage="Ningún producto con precio B2B coincide"
                 onSelect={(o) => addEditProduct(o.data)}
+                onCreateOption={catalog === null ? undefined : addCustomEditItem}
+                maxLength={B2B_MAX_CUSTOM_NAME_LENGTH}
                 renderOption={(o) => (
                   <span className="flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate text-text-primary">{o.data.name}</span>

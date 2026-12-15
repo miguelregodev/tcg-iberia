@@ -317,7 +317,7 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
     }
     const base = y - 5.2 * MM;
     text(fit(item.name, cols[0].w - 4 * MM, 9.5, regular), cellX(0), base, { size: 9.5 });
-    text(B2B_VARIANT_LABEL[item.variant ?? 'SEALED'], cellX(0), base - 4 * MM, { size: 7.5, color: COLOR_MUTED });
+    if (!item.custom) text(B2B_VARIANT_LABEL[item.variant ?? 'SEALED'], cellX(0), base - 4 * MM, { size: 7.5, color: COLOR_MUTED });
     if (item.sku) {
       text(fit(`Ref. ${item.sku}`, cols[0].w - 4 * MM, 7.5, regular), cellX(0), base - 8 * MM, { size: 7.5, color: COLOR_MUTED });
     }

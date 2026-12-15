@@ -80,8 +80,10 @@ const TRACKING_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{2,99}$/;
 // ── Pricing / creation ──────────────────────────────────────────────────────
 
 export async function loadPricingProducts(ids: string[], client: Prisma.TransactionClient = db): Promise<Map<string, PricingProduct>> {
+  const productIds = ids.filter(Boolean);
+  if (productIds.length === 0) return new Map();
   const rows = await client.product.findMany({
-    where: { id: { in: ids } },
+    where: { id: { in: productIds } },
     select: { id: true, name: true, slug: true, language: true, imageUrl: true, b2bPrice: true, b2bPriceNoShrink: true, stock: true, noShrinkStock: true, visible: true },
   });
   return new Map(
@@ -283,7 +285,7 @@ export function creditHeldInventory(
   const credited = new Map(Array.from(products, ([id, p]) => [id, { ...p }]));
   for (const line of heldLines) {
     const product = credited.get(line.productId);
-    if (!product || line.preorder || !(line.quantity > 0)) continue;
+    if (!product || line.preorder || line.custom || !(line.quantity > 0)) continue;
     if (line.variant === 'NO_SHRINK') product.noShrinkStock += line.quantity;
     else product.stock += line.quantity;
   }
@@ -328,7 +330,7 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
   });
   assertRule(canModifyOrder(order, documents));
 
-  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true, allowPreorder: true });
+  const parsedLines = parseOrderLines(input.rawItems, { strict: true, allowDiscount: true, allowPreorder: true, allowCustom: true });
   if (parsedLines.errors.length > 0) throw new B2bServiceError(parsedLines.errors[0], 422);
   const shipping = parseShippingCost(input.rawShippingCost);
   if ('error' in shipping) throw new B2bServiceError(shipping.error, 422);

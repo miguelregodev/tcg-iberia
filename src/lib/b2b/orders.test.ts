@@ -89,6 +89,24 @@ const lastUpdate = () => mocks.db.b2bOrder.updateMany.mock.calls.at(-1)![0];
 const eventTypes = () => mocks.db.b2bOrderEvent.create.mock.calls.map((c) => c[0].data.type);
 
 describe('createB2bOrder', () => {
+  it('persists a custom-only order without reading or changing the catalog or inventory', async () => {
+    mocks.db.sequence.update.mockResolvedValue({ value: 3 });
+    mocks.db.b2bOrder.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'new', ...data }));
+    const result = await createB2bOrder({
+      customer: customer as never,
+      lines: [{ custom: true, productId: '', name: 'Manual box', quantity: 3, unitPriceEur: 12.35, discountPercent: 0 }],
+      shippingCostCents: 0, notes: null, internalNotes: null, source: 'ADMIN', actor: 'admin:test',
+      idempotencyKey: null, initialStatus: 'PENDING', rejectOnUnpricedLines: true,
+    });
+    expect(result.order).toMatchObject({
+      subtotal: 37.05, ivaAmount: 7.78, total: 44.83,
+      items: [expect.objectContaining({ custom: true, productId: '', name: 'Manual box', quantity: 3, unitPriceEur: 12.35 })],
+    });
+    expect(mocks.db.product.findMany).not.toHaveBeenCalled();
+    expect(mocks.db.product.updateMany).not.toHaveBeenCalled();
+    expect(mocks.db.b2bInventoryMovement.createMany).not.toHaveBeenCalled();
+  });
+
   it('persists server-priced snapshots and an admin audit event', async () => {
     mocks.db.product.findMany.mockResolvedValue([
       { id: 'p1', name: 'Box', slug: 'box', language: 'JAPANESE', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: null, stock: 10, noShrinkStock: 0, visible: true },
@@ -195,6 +213,30 @@ describe('createB2bOrder', () => {
 });
 
 describe('modifyB2bOrder', () => {
+  it('keeps custom lines editable without touching inventory, including duplicate names', async () => {
+    mocks.db.b2bOrder.findUnique.mockResolvedValue(order({
+      inventoryDebited: true,
+      items: [{ custom: true, productId: '', name: 'Manual box', quantity: 3, unitPriceEur: 12.35, lineTotal: 37.05 }],
+    }));
+    await modifyB2bOrder({
+      orderId: 'o1', actor: 'admin:test', rawShippingCost: 0,
+      rawItems: [
+        { custom: true, name: 'Manual box', quantity: 2, unitPriceEur: 10 },
+        { custom: true, name: 'Manual box', quantity: 1, unitPriceEur: 20 },
+      ],
+    });
+    expect(mocks.db.b2bOrder.update.mock.calls[0][0].data).toMatchObject({
+      subtotal: 40, total: 48.4,
+      items: [
+        expect.objectContaining({ custom: true, quantity: 2, unitPriceEur: 10 }),
+        expect.objectContaining({ custom: true, quantity: 1, unitPriceEur: 20 }),
+      ],
+    });
+    expect(mocks.db.product.findMany).not.toHaveBeenCalled();
+    expect(mocks.db.product.updateMany).not.toHaveBeenCalled();
+    expect(mocks.db.b2bInventoryMovement.createMany).not.toHaveBeenCalled();
+  });
+
   it('reprices lines from the current catalog and records ORDER_MODIFIED', async () => {
     mocks.db.b2bOrder.findUnique.mockResolvedValue(order());
     mocks.db.product.findMany.mockResolvedValue([

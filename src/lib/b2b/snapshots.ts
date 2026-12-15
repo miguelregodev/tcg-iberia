@@ -37,7 +37,7 @@ export function readOrderItems(json: unknown): B2bOrderLineSnapshot[] {
       name: String(r.name ?? ''),
       sku: str(r.sku),
       language: str(r.language),
-      variant: isB2bVariant(r.variant) ? r.variant : 'SEALED',
+      variant: r.custom === true ? null : isB2bVariant(r.variant) ? r.variant : 'SEALED',
       imageUrl: str(r.imageUrl),
       quantity: num(r.quantity),
       unitPriceEur: num(r.unitPriceEur),
@@ -45,6 +45,7 @@ export function readOrderItems(json: unknown): B2bOrderLineSnapshot[] {
       discountAmountEur: num(r.discountAmountEur),
       vatRate: r.vatRate === undefined ? undefined : num(r.vatRate),
       lineTotal: num(r.lineTotal),
+      ...(r.custom === true && { custom: true }),
       ...(r.preorder === true && { preorder: true }),
     }));
 }

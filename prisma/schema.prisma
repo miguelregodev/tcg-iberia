@@ -431,6 +431,7 @@ model Order {
   @@index([shippingMode])
   @@index([shipmentId])
   @@index([cartId])
+  // Paid-date expression index: migration 20261208190000_revenue_paid_date_indexes.
 }
 
 /// Record of an administrator changing the products of an already-paid B2C order
@@ -1494,6 +1495,7 @@ model B2bOrder {
   @@index([source])
   @@index([createdAt])
   @@index([total])
+  // Paid-date expression index: migration 20261208190000_revenue_paid_date_indexes.
 }
 
 /// A generated commercial document (PDF stored in the PRIVATE R2 bucket

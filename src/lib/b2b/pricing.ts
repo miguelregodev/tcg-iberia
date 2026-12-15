@@ -14,8 +14,8 @@
  *                        is under "Recargo de Equivalencia")
  *   total             = taxable base + IVA + RE
  *
- * Client-supplied prices are never accepted: only product IDs, quantities and
- * (admin only) discount percentages / shipping cost.
+ * Catalog prices are always server-controlled. Admin-only custom lines accept
+ * a net unit price and are stored solely in the order snapshot.
  */
 
 import type { B2bOrderLineSnapshot, B2bProductVariant } from '@/types';
@@ -25,6 +25,8 @@ import { b2bLineKey, getB2bVariant, isB2bVariant, type B2bVariantProduct } from 
 export const B2B_MAX_QTY_PER_LINE = 999;
 export const B2B_MAX_LINES = 100;
 export const B2B_MAX_SHIPPING_COST = 10_000;
+export const B2B_MAX_CUSTOM_PRICE = 10_000;
+export const B2B_MAX_CUSTOM_NAME_LENGTH = 200;
 
 export interface PricingProduct extends B2bVariantProduct {
   id: string;
@@ -36,7 +38,8 @@ export interface PricingProduct extends B2bVariantProduct {
   visible: boolean;
 }
 
-export interface OrderLineInput {
+interface CatalogOrderLineInput {
+  custom?: false;
   productId: string;
   variant?: B2bProductVariant;
   quantity: number;
@@ -45,6 +48,17 @@ export interface OrderLineInput {
   /** Admin-only: pre-order for incoming stock (no stock check, no inventory debit). */
   preorder?: boolean;
 }
+
+export type OrderLineInput = CatalogOrderLineInput | {
+  custom: true;
+  productId: '';
+  name: string;
+  unitPriceEur: number;
+  quantity: number;
+  discountPercent: number;
+  variant?: never;
+  preorder?: never;
+};
 
 export type PricingRejectionReason = 'unavailable' | 'no_price' | 'insufficient_stock';
 
@@ -75,7 +89,7 @@ function hasAtMostTwoDecimals(value: number): boolean {
  */
 export function parseOrderLines(
   raw: unknown,
-  opts: { strict: boolean; allowDiscount: boolean; allowPreorder?: boolean }
+  opts: { strict: boolean; allowDiscount: boolean; allowPreorder?: boolean; allowCustom?: boolean }
 ): { lines: OrderLineInput[]; errors: string[] } {
   const errors: string[] = [];
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -102,7 +116,11 @@ export function parseOrderLines(
       return;
     }
 
-    if (!productId || productId.length > 64) {
+    if (r.custom !== undefined && typeof r.custom !== 'boolean') {
+      errors.push(`${label}: el indicador de artículo personalizado no es válido.`);
+      return;
+    }
+    if (r.custom !== true && (!productId || productId.length > 64)) {
       errors.push(`${label}: producto inválido.`);
       return;
     }
@@ -119,6 +137,29 @@ export function parseOrderLines(
         return;
       }
       discountPercent = d;
+    }
+
+    if (r.custom === true) {
+      if (!opts.allowCustom) {
+        errors.push(`${label}: solo el administrador puede añadir artículos personalizados.`);
+        return;
+      }
+      const name = typeof r.name === 'string' ? r.name.trim() : '';
+      if (!name || name.length > B2B_MAX_CUSTOM_NAME_LENGTH || /[\u0000-\u001f\u007f]/.test(name)) {
+        errors.push(`${label}: indica un nombre válido (máx. ${B2B_MAX_CUSTOM_NAME_LENGTH} caracteres).`);
+        return;
+      }
+      const price = r.unitPriceEur;
+      if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || price > B2B_MAX_CUSTOM_PRICE || !hasAtMostTwoDecimals(price)) {
+        errors.push(`${label}: el precio sin IVA debe ser mayor que 0 y hasta ${B2B_MAX_CUSTOM_PRICE} € (máx. 2 decimales).`);
+        return;
+      }
+      if (productId || r.variant !== undefined || r.preorder === true) {
+        errors.push(`${label}: un artículo personalizado no puede estar vinculado al catálogo ni a preventa.`);
+        return;
+      }
+      merged.set(`custom:${index}`, { custom: true, productId: '', name, unitPriceEur: price, quantity, discountPercent });
+      return;
     }
 
     let preorder = false;
@@ -189,27 +230,43 @@ export function priceB2bOrder(
   let discountCents = 0;
 
   for (const line of lines) {
-    const product = products.get(line.productId);
-    if (!product || !product.visible) {
-      rejections.push({ productId: line.productId, reason: 'unavailable' });
-      continue;
-    }
-    const variant = line.variant ?? 'SEALED';
-    const selected = getB2bVariant(product, variant);
-    if (selected.price === null || !Number.isFinite(selected.price) || selected.price <= 0) {
-      rejections.push({ productId: line.productId, reason: 'no_price' });
-      continue;
-    }
+    let snapshot: Pick<B2bOrderLineSnapshot, 'productId' | 'name' | 'sku' | 'language' | 'variant' | 'imageUrl' | 'custom' | 'preorder'>;
+    let unitCents: number;
+    if (line.custom) {
+      unitCents = toCents(line.unitPriceEur);
+      snapshot = { custom: true, productId: '', name: line.name, sku: null, language: null, variant: null, imageUrl: null };
+    } else {
+      const product = products.get(line.productId);
+      if (!product || !product.visible) {
+        rejections.push({ productId: line.productId, reason: 'unavailable' });
+        continue;
+      }
+      const variant = line.variant ?? 'SEALED';
+      const selected = getB2bVariant(product, variant);
+      if (selected.price === null || !Number.isFinite(selected.price) || selected.price <= 0) {
+        rejections.push({ productId: line.productId, reason: 'no_price' });
+        continue;
+      }
 
-    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
-      rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
-      continue;
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+        rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
+        continue;
+      }
+      if (!line.preorder && (!Number.isInteger(selected.stock) || selected.stock < line.quantity)) {
+        rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
+        continue;
+      }
+      unitCents = toCents(b2bNetPrice(selected.price));
+      snapshot = {
+        productId: product.id,
+        name: product.name,
+        sku: product.slug,
+        language: product.language,
+        variant,
+        imageUrl: product.imageUrl,
+        ...(line.preorder && { preorder: true }),
+      };
     }
-    if (!line.preorder && (!Number.isInteger(selected.stock) || selected.stock < line.quantity)) {
-      rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
-      continue;
-    }
-    const unitCents = toCents(b2bNetPrice(selected.price));
     const grossCents = unitCents * line.quantity;
     const percentBasisPoints = Math.round(line.discountPercent * 100);
     const lineDiscountCents = Math.round((grossCents * percentBasisPoints) / 10_000);
@@ -219,19 +276,13 @@ export function priceB2bOrder(
     discountCents += lineDiscountCents;
 
     items.push({
-      productId: product.id,
-      name: product.name,
-      sku: product.slug,
-      language: product.language,
-      variant,
-      imageUrl: product.imageUrl,
+      ...snapshot,
       quantity: line.quantity,
       unitPriceEur: fromCents(unitCents),
       discountPercent: line.discountPercent,
       discountAmountEur: fromCents(lineDiscountCents),
       vatRate,
       lineTotal: fromCents(lineCents),
-      ...(line.preorder && { preorder: true }),
     });
   }
 

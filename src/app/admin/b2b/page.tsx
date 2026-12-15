@@ -158,6 +158,11 @@ export default function AdminB2bPage() {
   const [campaignsVisited, setCampaignsVisited] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'orders' || params.has('orderId')) setTab('orders');
+  }, []);
+
   const pushNotification = useCallback((type: 'success' | 'error', message: string) => {
     const id = Date.now() + Math.random();
     setNotifications((prev) => [...prev, { id, type, message }]);
