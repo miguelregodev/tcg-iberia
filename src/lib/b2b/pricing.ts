@@ -34,6 +34,7 @@ export interface PricingProduct extends B2bVariantProduct {
   slug: string;
   language: string;
   imageUrl: string | null;
+  type?: string | null;
   b2bPrice: number | null;
   visible: boolean;
 }
@@ -62,9 +63,17 @@ export type OrderLineInput = CatalogOrderLineInput | {
 
 export type PricingRejectionReason = 'unavailable' | 'no_price' | 'insufficient_stock';
 
+export interface PricingRejection {
+  productId: string;
+  reason: PricingRejectionReason;
+  variant?: B2bProductVariant;
+  /** Units currently in stock for the rejected variant (only for `insufficient_stock`). */
+  available?: number;
+}
+
 export interface PricingResult {
   items: B2bOrderLineSnapshot[];
-  rejections: Array<{ productId: string; reason: PricingRejectionReason }>;
+  rejections: PricingRejection[];
   subtotal: number;
   discountTotal: number;
   shippingCost: number;
@@ -237,23 +246,23 @@ export function priceB2bOrder(
       snapshot = { custom: true, productId: '', name: line.name, sku: null, language: null, variant: null, imageUrl: null };
     } else {
       const product = products.get(line.productId);
+      const variant = line.variant ?? 'SEALED';
       if (!product || !product.visible) {
-        rejections.push({ productId: line.productId, reason: 'unavailable' });
+        rejections.push({ productId: line.productId, variant, reason: 'unavailable' });
         continue;
       }
-      const variant = line.variant ?? 'SEALED';
       const selected = getB2bVariant(product, variant);
       if (selected.price === null || !Number.isFinite(selected.price) || selected.price <= 0) {
-        rejections.push({ productId: line.productId, reason: 'no_price' });
+        rejections.push({ productId: line.productId, variant, reason: 'no_price' });
         continue;
       }
 
       if (!Number.isInteger(line.quantity) || line.quantity < 1) {
-        rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
+        rejections.push({ productId: line.productId, variant, reason: 'insufficient_stock' });
         continue;
       }
       if (!line.preorder && (!Number.isInteger(selected.stock) || selected.stock < line.quantity)) {
-        rejections.push({ productId: line.productId, reason: 'insufficient_stock' });
+        rejections.push({ productId: line.productId, variant, reason: 'insufficient_stock', available: Math.max(0, Math.floor(Number(selected.stock) || 0)) });
         continue;
       }
       unitCents = toCents(b2bNetPrice(selected.price));

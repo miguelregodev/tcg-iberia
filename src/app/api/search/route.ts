@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { Prisma } from '@prisma/client';
 
 import { db } from '@/lib/db';
 import { captureServerError } from '@/lib/observability/sentry';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { catalogWhere, publicCatalogVisibility } from '@/lib/products/catalog';
+import { parseCatalogFilters } from '@/lib/products/catalog-filters';
 import {
   LIVE_SEARCH_LIMIT,
   parseSearchLimit,
@@ -31,13 +32,23 @@ import {
 export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
-    const rawQuery = params.get('q') ?? '';
+    const filters = parseCatalogFilters(Object.fromEntries(params));
+    if (!filters) return NextResponse.json({ error: 'Filtros de catálogo no válidos' }, { status: 400 });
+    const rawQuery = filters.q ?? '';
     const limit = parseSearchLimit(params.get('limit'), LIVE_SEARCH_LIMIT);
     const offset = parseSearchOffset(params.get('offset'));
 
     const tokens = tokenize(rawQuery);
+    const where = catalogWhere(publicCatalogVisibility, filters);
 
     if (tokens.length === 0 || rawQuery.trim().length < SEARCH_MIN_QUERY_LENGTH) {
+      if (!rawQuery && (filters.tcg || filters.category || filters.language)) {
+        const [rows, total] = await Promise.all([
+          db.product.findMany({ where, select: publicProductSelect, orderBy: [{ priority: 'asc' }, { id: 'asc' }], skip: offset, take: limit }),
+          db.product.count({ where }),
+        ]);
+        return NextResponse.json({ products: rows.map(serializePublicProduct), total, limit, offset, tokens });
+      }
       return NextResponse.json({
         products: [],
         total: 0,
@@ -56,17 +67,6 @@ export async function GET(request: NextRequest) {
     // user types without accents, because most product names in the catalog
     // are stored without diacritics. (Adding pg_trgm/unaccent is a future
     // optimisation that is out of scope here.)
-    const where: Prisma.ProductWhereInput = {
-      visible: true,
-      AND: tokens.map((token) => ({
-        OR: [
-          { name: { contains: token, mode: 'insensitive' as const } },
-          { type: { contains: token, mode: 'insensitive' as const } },
-          { description: { contains: token, mode: 'insensitive' as const } },
-        ],
-      })),
-    };
-
     // We need the full match set in memory to rank by relevance, but the
     // DB still narrows it down for us via the tokenised AND clause. For a
     // catalog of this scale (low thousands max) this is the simplest robust
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     const matches = await db.product.findMany({
       where,
       select: publicProductSelect,
-      orderBy: { priority: 'asc' },
+      orderBy: [{ priority: 'asc' }, { id: 'asc' }],
     });
 
     const ranked = rankSearchMatches(matches, tokens);

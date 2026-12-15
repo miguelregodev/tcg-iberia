@@ -5,6 +5,7 @@ import type { Product } from '@/types';
 import { AdminNav } from '@/components/AdminNav';
 import { ProductForm, PRODUCT_TYPES } from '@/components/ProductForm';
 import { InlineStockEditor } from '@/components/InlineStockEditor';
+import { AdminTcgManager } from '@/components/AdminTcgManager';
 
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100];
 
@@ -33,6 +34,7 @@ export default function AdminProducts() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [showTcgManager, setShowTcgManager] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [duplicatingProduct, setDuplicatingProduct] = useState<Product | null>(null);
 
@@ -163,6 +165,8 @@ export default function AdminProducts() {
             </div>
 
             <div className="flex items-center gap-3">
+              {!showForm && <button type="button" className="btn btn-secondary" aria-expanded={showTcgManager}
+                onClick={() => setShowTcgManager((value) => !value)}>Gestionar juegos</button>}
               {showForm ? (
                 <button
                   onClick={() => {
@@ -182,6 +186,7 @@ export default function AdminProducts() {
             </div>
           </div>
 
+          {!showForm && showTcgManager && <AdminTcgManager />}
           {showForm && (
             <div className="mb-8">
               <ProductForm
@@ -393,6 +398,7 @@ export default function AdminProducts() {
                             <div className="line-clamp-2 max-w-[300px]">
                               {product.name}
                             </div>
+                            {product.tcg && <div className="text-xs text-text-secondary">{product.tcg.name}</div>}
                             <div className="text-xs text-text-muted font-mono">
                               {product.slug}
                             </div>

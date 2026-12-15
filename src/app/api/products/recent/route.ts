@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 export async function GET() {
   try {
@@ -8,8 +9,8 @@ export async function GET() {
     const oneMonthAgo = new Date();
     oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
 
-    const where: any = {
-      visible: true,
+    const where = {
+      ...publicCatalogVisibility,
       createdAt: {
         gte: oneMonthAgo,
       },

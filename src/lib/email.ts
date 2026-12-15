@@ -60,12 +60,13 @@ export interface PartyParticipationEmailPayload {
 
 export interface StockAlertEmailPayload {
   to: string;
+  storefront?: 'b2b';
   product: {
     id: string;
     name: string;
     slug: string;
     imageUrl?: string | null;
-    price: number;
+    price?: number;
     discountPercentage?: number | null;
   };
 }
@@ -552,12 +553,11 @@ function buildAdminText(payload: OrderEmailPayload): string {
 }
 
 function buildStockAlertHtml(payload: StockAlertEmailPayload): string {
-  const finalPrice = payload.product.discountPercentage
-    ? payload.product.price * (1 - payload.product.discountPercentage / 100)
-    : payload.product.price;
+  const { price, discountPercentage } = payload.product;
+  const finalPrice = price === undefined ? undefined : price * (1 - (discountPercentage ?? 0) / 100);
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  const productUrl = `${appUrl}/product/${payload.product.slug}`;
+  const productUrl = `${appUrl}${payload.storefront === 'b2b' ? '/b2b' : ''}/product/${encodeURIComponent(payload.product.slug)}`;
 
   const imageBlock = payload.product.imageUrl
     ? `
@@ -569,10 +569,10 @@ function buildStockAlertHtml(payload: StockAlertEmailPayload): string {
       <tr><td style="height:20px;"></td></tr>`
     : '';
 
-  const discountBlock = payload.product.discountPercentage
+  const discountBlock = price !== undefined && discountPercentage
     ? `
       <div style="margin-top:6px;font-size:13px;color:${BRAND.textMuted};">
-        Antes: <span style="text-decoration:line-through;">${formatCurrency(payload.product.price)}</span>
+        Antes: <span style="text-decoration:line-through;">${formatCurrency(price)}</span>
         <span style="display:inline-block;margin-left:8px;padding:2px 8px;background:${BRAND.primaryLight};color:${BRAND.primary};border-radius:999px;font-weight:600;">-${escapeHtml(payload.product.discountPercentage)}%</span>
       </div>`
     : '';
@@ -595,7 +595,7 @@ function buildStockAlertHtml(payload: StockAlertEmailPayload): string {
           <tr>
             <td style="padding:16px 18px;background:${BRAND.white};">
               <div style="font-family:${FONT_STACK};font-size:18px;font-weight:700;color:${BRAND.text};line-height:1.3;">${escapeHtml(payload.product.name)}</div>
-              <div style="margin-top:8px;font-family:${FONT_STACK};font-size:22px;font-weight:700;color:${BRAND.primary};">${formatCurrency(finalPrice)}</div>
+              ${finalPrice === undefined ? '' : `<div style="margin-top:8px;font-family:${FONT_STACK};font-size:22px;font-weight:700;color:${BRAND.primary};">${formatCurrency(finalPrice)}</div>`}
               ${discountBlock}
             </td>
           </tr>
@@ -614,11 +614,10 @@ function buildStockAlertHtml(payload: StockAlertEmailPayload): string {
 }
 
 function buildStockAlertText(payload: StockAlertEmailPayload): string {
-  const finalPrice = payload.product.discountPercentage
-    ? payload.product.price * (1 - payload.product.discountPercentage / 100)
-    : payload.product.price;
+  const { price, discountPercentage } = payload.product;
+  const finalPrice = price === undefined ? undefined : price * (1 - (discountPercentage ?? 0) / 100);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  const productUrl = `${appUrl}/product/${payload.product.slug}`;
+  const productUrl = `${appUrl}${payload.storefront === 'b2b' ? '/b2b' : ''}/product/${encodeURIComponent(payload.product.slug)}`;
 
   return [
     '¡Tu producto vuelve a estar disponible!',
@@ -626,7 +625,7 @@ function buildStockAlertText(payload: StockAlertEmailPayload): string {
     'El producto que estabas esperando ya vuelve a estar en stock.',
     '',
     `Producto: ${payload.product.name}`,
-    `Precio: ${formatCurrency(finalPrice)}`,
+    ...(finalPrice === undefined ? [] : [`Precio: ${formatCurrency(finalPrice)}`]),
     `Enlace: ${productUrl}`,
     '',
     'TCG Iberia',
@@ -1188,7 +1187,7 @@ export async function sendStockAlertEmail(payload: StockAlertEmailPayload): Prom
       `[email] Cannot send stock alert email for ${payload.product.name}: ` +
       `SMTP not configured. Check SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD in environment.`
     );
-    return;
+    throw new Error('SMTP is not configured for stock alerts.');
   }
 
   const from = getFromAddress('TCG Iberia <noreply@tcgiberia.com>');
@@ -1201,7 +1200,7 @@ export async function sendStockAlertEmail(payload: StockAlertEmailPayload): Prom
       `[email] Invalid email format for stock alert: ${toEmail}\n` +
       `Product: ${payload.product.name}`
     );
-    return;
+    throw new Error('Invalid stock alert recipient.');
   }
 
   console.log(`[email] Sending stock alert email to ${toEmail} for product: ${payload.product.name}`);
@@ -1221,6 +1220,7 @@ export async function sendStockAlertEmail(payload: StockAlertEmailPayload): Prom
       `Product: ${payload.product.name}\n` +
       `Error: ${String(error)}`
     );
+    throw error;
   }
 }
 

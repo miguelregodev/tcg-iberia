@@ -20,6 +20,7 @@ const SECTIONS = [
   { href: '/admin/revenue', title: 'Revenue & Invoicing', description: 'Consulta ingresos, analiza ventas y gestiona la información de facturación.' },
   { href: '/admin/b2b', title: 'B2B', description: 'Solicitudes, clientes y pedidos mayoristas.' },
   { href: '/admin/products', title: 'Productos', description: 'Catálogo, stock y precios.' },
+  { href: '/admin/favorites', title: 'Favoritos', description: 'Productos guardados y alertas de stock de clientes B2C y B2B.' },
   { href: '/admin/price-import', title: 'Precios', description: 'Importación e histórico de precios.' },
   { href: '/admin/parties', title: 'Parties', description: 'Aperturas compartidas y de batalla.' },
   { href: '/admin/lotteries', title: 'Sorteos', description: 'Sorteos y participaciones.' },

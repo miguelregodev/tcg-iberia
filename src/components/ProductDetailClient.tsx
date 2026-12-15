@@ -11,6 +11,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { StockAlertButton } from './StockAlertButton';
 import { trackPreorderViewed, trackProductViewed } from '@/lib/analytics/events';
 import { formatReleaseDate, getProductInventoryState, getProductPurchaseLabel, getProductQuantityLimit, getProductStatusLabel } from '@/lib/products/state';
+import { productTypeHasGame } from '@/lib/products/categories';
 import { getEstimatedDeliveryRange } from '@/lib/shipping/delivery-estimate';
 import { useB2BSession } from '@/context/B2BSessionContext';
 import { LoyaltyPointsBadge } from './LoyaltyPointsBadge';
@@ -249,6 +250,7 @@ export function ProductDetailClient({ product, loyaltyEstimate = null }: Product
             <h1 className="text-2xl lg:text-3xl font-bold text-text-primary mb-2 leading-tight">
               {product.name}
             </h1>
+            {product.tcg && productTypeHasGame(product.type) && <p className="text-sm font-semibold text-text-secondary">{product.tcg.name}</p>}
 
             {inventoryState.isPreorder && releaseDate ? (
               <p className="text-sm font-semibold text-premium-gold mb-4">

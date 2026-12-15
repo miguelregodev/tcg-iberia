@@ -2,6 +2,7 @@ import { db } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { captureServerError } from '@/lib/observability/sentry';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 export async function GET(
   request: Request,
@@ -13,7 +14,7 @@ export async function GET(
     const resolvedParams = await params;
     slug = resolvedParams.slug;
     const product = await db.product.findUnique({
-      where: { slug },
+      where: { slug, ...publicCatalogVisibility },
       select: publicProductSelect,
     });
 

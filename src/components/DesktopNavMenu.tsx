@@ -4,9 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useB2BSession } from '@/context/B2BSessionContext';
-
-type Category = 'booster-boxes' | 'booster-packs' | 'booster-bundles' | 'etbs';
-type Language = 'ENGLISH' | 'JAPANESE' | 'KOREAN' | 'SPANISH' | 'CHINESE';
+import { LanguageSubmenu } from './LanguageSubmenu';
 
 interface NavChild {
   key: string;
@@ -18,7 +16,7 @@ interface NavItem {
   key: string;
   label: string;
   href?: string;
-  category?: Category;
+  category?: string;
   /** Static submenu of plain links (no language filtering), e.g. Singles -> PSA / Raw. */
   children?: NavChild[];
 }
@@ -31,7 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'booster-bundles', label: 'Booster Bundles', category: 'booster-bundles' },
   { key: 'etbs', label: 'Elite Trainer Boxes', category: 'etbs' },
   { key: 'accesorios', label: 'Accesorios', href: '/accesorios' },
-  { key: 'mystery-packs', label: 'Mystery Packs', href: '/mystery-packs' },
+  { key: 'mystery-packs', label: 'Mystery Packs', category: 'mystery-packs' },
   {
     key: 'singles',
     label: 'Singles',
@@ -42,21 +40,6 @@ const NAV_ITEMS: NavItem[] = [
   },
   { key: 'releases-calendar', label: 'Calendario de Lanzamientos', href: '/releases-calendar' },
 ];
-
-const LANGUAGES: { value: Language; label: string; flag: string }[] = [
-  { value: 'ENGLISH', label: 'English', flag: '/images/united-kingdom.png' },
-  { value: 'JAPANESE', label: 'Japanese', flag: '/images/japan.png' },
-  { value: 'KOREAN', label: 'Korean', flag: '/images/south-korea.png' },
-  { value: 'SPANISH', label: 'Spanish', flag: '/images/spain.png' },
-  { value: 'CHINESE', label: 'Chinese', flag: '/images/china.png' },
-];
-
-const CATEGORY_LANGUAGES: Record<Category, Language[]> = {
-  'booster-boxes': ['JAPANESE', 'KOREAN', 'CHINESE'],
-  'booster-packs': ['ENGLISH', 'JAPANESE', 'KOREAN', 'SPANISH', 'CHINESE'],
-  'booster-bundles': ['ENGLISH', 'SPANISH'],
-  etbs: ['ENGLISH', 'SPANISH'],
-};
 
 function ChevronIcon({ open }: { open: boolean }) {
   return (
@@ -133,9 +116,8 @@ export function DesktopNavMenu({ onOpenB2B }: DesktopNavMenuProps) {
 
         const isOpen = openKey === item.key;
         const active = item.category
-          ? pathname === `/${item.category}`
+          ? pathname === `/${item.category}` || pathname.startsWith(`/${item.category}/`)
           : !!item.children?.some((child) => pathname === child.href);
-        const languages = item.category ? LANGUAGES.filter((l) => CATEGORY_LANGUAGES[item.category!].includes(l.value)) : [];
 
         return (
           <div
@@ -147,7 +129,9 @@ export function DesktopNavMenu({ onOpenB2B }: DesktopNavMenuProps) {
             <button
               type="button"
               aria-expanded={isOpen}
-              aria-haspopup="true"
+              onClick={(event) => {
+                if (event.detail === 0 || !isOpen) setOpenKey(isOpen ? null : item.key);
+              }}
               className={`flex items-center gap-1 ${linkClasses(active || isOpen)}`}
             >
               {item.label}
@@ -155,23 +139,8 @@ export function DesktopNavMenu({ onOpenB2B }: DesktopNavMenuProps) {
             </button>
 
             {isOpen && item.category && (
-              <div className="absolute left-0 top-full mt-0 w-56 bg-dark-surface border border-dark-border rounded-xl shadow-elevated overflow-hidden z-[9999] animate-fadeIn p-1">
-                <Link
-                  href={`/${item.category}`}
-                  className="block px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:text-premium-gold hover:bg-dark-surfaceHover transition-colors"
-                >
-                  Ver todo
-                </Link>
-                {languages.map((lang) => (
-                  <Link
-                    key={lang.value}
-                    href={`/${item.category}?language=${lang.value}`}
-                    className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:text-premium-gold hover:bg-dark-surfaceHover transition-colors"
-                  >
-                    <img src={lang.flag} alt="" className="w-5 h-3.5 object-cover rounded-sm" />
-                    {lang.label}
-                  </Link>
-                ))}
+              <div className="absolute left-0 top-full w-56 bg-dark-surface border border-dark-border rounded-xl shadow-elevated z-[9999] animate-fadeIn">
+                <LanguageSubmenu key={`${item.category}:${isB2B}`} category={item.category} wholesale={isB2B} variant="desktop" onClose={() => setOpenKey(null)} />
               </div>
             )}
 

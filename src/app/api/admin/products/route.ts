@@ -4,6 +4,7 @@ import { parseB2bPrice, parseStock } from '@/lib/b2b/product-input';
 import { auditInventoryAdjustment } from '@/lib/b2b/inventory';
 import { getAdminActor } from '@/lib/b2b/admin-auth';
 import { b2bErrorResponse } from '@/lib/b2b/errors';
+import { requireAssignableTcg } from '@/lib/products/admin-tcg';
 
 function isAuthenticated(request: NextRequest): boolean {
   const cookie = request.cookies.get('tcg_admin_auth');
@@ -18,6 +19,7 @@ export async function GET(request: NextRequest) {
   try {
     const products = await db.product.findMany({
       orderBy: { createdAt: 'desc' },
+      include: { tcg: { select: { name: true, slug: true } } },
     });
     return NextResponse.json(products);
   } catch (error) {
@@ -41,8 +43,10 @@ export async function POST(request: NextRequest) {
       .replace(/\s+/g, '-');
 
     const product = await db.$transaction(async (tx) => {
+    const tcgId = await requireAssignableTcg(tx, body.tcgId);
     const created = await tx.product.create({
       data: {
+        tcgId,
         name: body.name,
         slug,
         description: body.description,

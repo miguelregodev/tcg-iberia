@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import type { CalendarProduct } from '@/types/releases';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 /**
  * Fetches all visible products whose releaseDate falls within the given
@@ -15,7 +16,7 @@ export async function getReleasesForMonth(
 
   const products = await db.product.findMany({
     where: {
-      visible: true,
+      ...publicCatalogVisibility,
       releaseDate: {
         gte: startDate,
         lt: endDate,

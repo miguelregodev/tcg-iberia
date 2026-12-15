@@ -3,7 +3,8 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode, useMemo, useEffect, useRef } from 'react';
 import { B2bOrderLineSnapshot, B2bProductVariant, Product } from '@/types';
 import { b2bLineKey } from '@/lib/b2b/variants';
-import { cartLineKey, mergeB2bCartLine } from '@/lib/b2b/cart';
+import { cartLineKey, mergeB2bCartLine, reconcileB2bCartDraft, summarizeB2bCartRejections, type B2bCartRejection } from '@/lib/b2b/cart';
+import { computeRetailCartIssues, type CartLineIssue, type RetailStockInfo } from '@/lib/cart-issues';
 import { trackPreorderAddedToCart, trackProductAddedToCart, trackProductRemovedFromCart } from '@/lib/analytics/events';
 import { calculateSubtotal, getFreeShippingState } from '@/lib/shipping/free-shipping';
 import { getProductInventoryState, getProductQuantityLimit } from '@/lib/products/state';
@@ -29,7 +30,11 @@ interface CartContextType {
   isHydrated: boolean;
   error: string | null;
   isRevalidating: boolean;
+  /** Lines that cannot be ordered as-is, keyed by `cartLineKey`. */
+  itemIssues: Record<string, CartLineIssue>;
   revalidateB2bCart: () => Promise<boolean>;
+  /** Refreshes retail stock for the cart lines; resolves to the flagged lines. */
+  validateRetailCart: () => Promise<Record<string, CartLineIssue>>;
   addToCart: (product: Product, quantity: number, variant?: B2bProductVariant) => Promise<boolean>;
   removeFromCart: (productId: string, variant?: B2bProductVariant) => void;
   updateQuantity: (productId: string, quantity: number, variant?: B2bProductVariant) => void;
@@ -102,6 +107,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRevalidating, setIsRevalidating] = useState(false);
+  const [b2bIssues, setB2bIssues] = useState<Record<string, CartLineIssue>>({});
+  const [retailStock, setRetailStock] = useState<ReadonlyMap<string, RetailStockInfo>>(new Map());
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const b2bRef = useRef(isB2B);
@@ -119,6 +126,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (draft.length === 0) {
           itemsRef.current = [];
           setItems([]);
+          setB2bIssues({});
           setError(null);
           return true;
         }
@@ -129,22 +137,37 @@ export function CartProvider({ children }: { children: ReactNode }) {
             productId: line.product.id, variant: line.variant ?? 'SEALED', quantity: line.quantity,
           })) }),
         });
-        const data = await response.json() as { error?: string; items: (B2bOrderLineSnapshot & { stock: number })[] };
-        if (!response.ok) throw new Error(data.error ?? 'No se pudo validar el carrito.');
+        const data = await response.json() as {
+          error?: string;
+          items?: (B2bOrderLineSnapshot & { stock: number })[];
+          rejections?: B2bCartRejection[];
+        };
+        const hasRejections = response.status === 409 && Array.isArray(data.rejections) && Array.isArray(data.items);
+        if (!response.ok && !hasRejections) throw new Error(data.error ?? 'No se pudo validar el carrito.');
         if (!b2bRef.current || revision !== cartRevision.current) return false;
-        const updated = data.items.map((line): CartItem => {
-          const previous = draft.find((d) => cartLineKey(d) === b2bLineKey(line.productId, line.variant ?? 'SEALED'))!;
-          return {
+        const { lines: updated, issues, blocked } = reconcileB2bCartDraft(
+          itemsRef.current,
+          draft,
+          data.items ?? [],
+          data.rejections ?? [],
+          (previous, line): CartItem => ({
             product: { ...previous.product, name: line.name, imageUrl: line.imageUrl ?? null, price: line.unitPriceEur, stock: line.stock, discountPercentage: null },
             variant: line.variant ?? 'SEALED',
             quantity: line.quantity,
-          };
-        });
+          }),
+        );
         itemsRef.current = updated;
         setItems(updated);
+        setB2bIssues(issues);
         localStorage.setItem(CART_OWNER_STORAGE_KEY, 'b2b');
-        setError(null);
-        return true;
+        if (hasRejections) {
+          setError(summarizeB2bCartRejections(data.rejections ?? [], (r) =>
+            draft.find((line) => cartLineKey(line) === b2bLineKey(r.productId, r.variant ?? 'SEALED'))?.product.name ?? r.productId,
+          ));
+        } else {
+          setError(null);
+        }
+        return !blocked;
       } catch (err) {
         console.error('Failed to validate B2B cart:', err);
         setError(err instanceof Error ? err.message : 'No se pudo validar el carrito.');
@@ -158,6 +181,28 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const revalidateB2bCart = useCallback(() => mutateB2bCart((current) => current), [mutateB2bCart]);
+
+  const validateRetailCart = useCallback(async (): Promise<Record<string, CartLineIssue>> => {
+    const current = itemsRef.current;
+    if (b2bRef.current || current.length === 0) return {};
+    const productIds = Array.from(new Set(current.map((item) => item.product.id.replace(/_live$/, ''))));
+    try {
+      const response = await fetch('/api/products/stock-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productIds }),
+      });
+      // Fail open: a transient stock-check error must not block the cart.
+      if (!response.ok) return {};
+      const { data } = await response.json() as { data: ({ id: string } & RetailStockInfo)[] };
+      const stockById = new Map(data.map((d) => [d.id, { canPurchase: d.canPurchase, stock: d.stock }]));
+      setRetailStock(stockById);
+      return computeRetailCartIssues(itemsRef.current, stockById, cartLineKey);
+    } catch (err) {
+      console.error('Failed to validate cart stock:', err);
+      return {};
+    }
+  }, []);
 
   // Load cart (and cart id) from localStorage on mount (client-side only)
   useEffect(() => {
@@ -219,8 +264,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   const freeShippingState = useMemo(() => getFreeShippingState(totalPrice), [totalPrice]);
-  const shippingCost = freeShippingState.shippingCost;
+  // B2B orders always ship free; the retail threshold never applies to them.
+  const shippingCost = isB2B ? 0 : freeShippingState.shippingCost;
   const finalPrice = totalPrice + shippingCost;
+
+  const itemIssues = useMemo(
+    () => (isB2B ? b2bIssues : computeRetailCartIssues(items, retailStock, cartLineKey)),
+    [isB2B, b2bIssues, items, retailStock]
+  );
 
   const addToCart = useCallback(async (product: Product, quantity: number, variant: B2bProductVariant = 'SEALED'): Promise<boolean> => {
     if (isB2B) return mutateB2bCart((current) => mergeB2bCartLine(current, product, quantity, variant));
@@ -356,6 +407,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     cartRevision.current += 1;
     itemsRef.current = [];
     setItems([]);
+    setB2bIssues({});
     setError(null);
     // A fresh cart id marks this shopping session as fully closed (e.g. after a
     // successful payment) so a later checkout always starts a brand-new order.
@@ -436,7 +488,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     isHydrated,
     error,
     isRevalidating,
+    itemIssues,
     revalidateB2bCart,
+    validateRetailCart,
     addToCart,
     removeFromCart,
     updateQuantity,

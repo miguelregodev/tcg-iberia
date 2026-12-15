@@ -11,7 +11,7 @@ interface BreadcrumbsProps {
   className?: string;
 }
 
-const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+const SITE_URL = process.env.NEXT_PUBLIC_APP_URL?.trim() || 'https://tcgiberia.com';
 
 /**
  * Site-wide breadcrumb trail. Renders directly below `<Navigation />` (and
@@ -28,7 +28,7 @@ export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
       '@type': 'ListItem',
       position: index + 1,
       name: item.label,
-      ...(item.href ? { item: `${SITE_URL}${item.href}` } : {}),
+      ...(item.href ? { item: new URL(item.href, SITE_URL).href } : {}),
     })),
   };
 
@@ -69,7 +69,7 @@ export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
       <script
         type="application/ld+json"
         // eslint-disable-next-line react/no-danger
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
     </nav>
   );

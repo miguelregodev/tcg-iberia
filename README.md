@@ -75,6 +75,18 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### Favorites and stock alerts
+
+Open **Favoritos** from the admin landing page or navigation. The report lists
+current favorites and existing stock-alert subscriptions, newest first. Filter
+by B2C or B2B to see the product, customer, and recorded date (Europe/Madrid).
+Alerts include their current status; retail alerts without a linked account
+are identified by their subscription email. Removed favorites are not retained.
+
+To run the report integration tests, point `TCG_ADMIN_SAVED_PRODUCTS_TEST_DATABASE_URL`
+at a migrated local `tcg_admin_saved_products_test_*` database and run
+`npm test -- src/lib/admin-saved-products.integration.test.ts`.
+
 ### Revenue & Invoicing
 
 Open `/admin/revenue` from the admin landing card or navigation. The dashboard

@@ -17,6 +17,7 @@ import { getFreeShippingState } from '@/lib/shipping/free-shipping';
 import { useMemo } from 'react';
 import { AnnouncementBannerBar } from './AnnouncementBannerBar';
 import { SearchPanel, type SearchPanelHandle } from './SearchPanel';
+import type { CatalogFilters } from '@/lib/products/catalog-filters';
 import { DesktopNavMenu } from './DesktopNavMenu';
 import { AccountLoyaltyBalance } from './AccountLoyaltyBalance';
 
@@ -27,7 +28,7 @@ const ACCOUNT_LINKS = [
   { href: '/mi-cuenta/alertas-stock', label: 'Alertas de Stock', icon: '🔔' },
 ];
 
-export function Navigation() {
+export function Navigation({ catalogSearch }: { catalogSearch?: CatalogFilters } = {}) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
@@ -231,6 +232,22 @@ export function Navigation() {
                         Mis pedidos B2B
                       </Link>
                       <Link
+                        href="/mi-cuenta/b2b/favoritos"
+                        onClick={() => setIsAccountOpen(false)}
+                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold transition-colors"
+                      >
+                        <span aria-hidden="true">❤️</span>
+                        Favoritos
+                      </Link>
+                      <Link
+                        href="/mi-cuenta/b2b/alertas-stock"
+                        onClick={() => setIsAccountOpen(false)}
+                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold transition-colors"
+                      >
+                        <span aria-hidden="true">🔔</span>
+                        Alertas de Stock
+                      </Link>
+                      <Link
                         href="/b2b-catalog"
                         onClick={() => setIsAccountOpen(false)}
                         className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold transition-colors"
@@ -350,14 +367,15 @@ export function Navigation() {
       {/* Global Search Panel — appears below the banner, above all page content */}
       <div id="global-search-panel">
         <SearchPanel
+          filters={catalogSearch}
           ref={searchPanelRef}
           open={isSearchOpen}
           onClose={() => setIsSearchOpen(false)}
         />
       </div>
 
-      {/* Free Shipping Progress Banner — only visible when cart has items */}
-      {totalQuantity > 0 && (
+      {/* Free Shipping Progress Banner — retail only (B2B always ships free) */}
+      {totalQuantity > 0 && !isB2B && (
         <div className="bg-dark-bgSecondary border-b border-dark-border">
           <div className="container-custom px-4 py-1.5">
             <FreeShippingProgress

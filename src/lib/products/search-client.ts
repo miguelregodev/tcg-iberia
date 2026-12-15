@@ -1,11 +1,14 @@
 import type { Product } from '@/types';
 import { SEARCH_MAX_LIMIT, type SearchResponse } from '@/lib/products/search';
+import { catalogHref, type CatalogFilters } from '@/lib/products/catalog-filters';
 
 export async function fetchAllSearchProducts(
   query: string,
   signal: AbortSignal,
+  filters?: CatalogFilters,
 ): Promise<Pick<SearchResponse, 'products' | 'total'>> {
-  const params = new URLSearchParams({ q: query, limit: String(SEARCH_MAX_LIMIT) });
+  const params = new URL(catalogHref('/api/search', { ...filters, q: query }), 'http://localhost').searchParams;
+  params.set('limit', String(SEARCH_MAX_LIMIT));
   const products: Product[] = [];
   let total = 0;
   do {

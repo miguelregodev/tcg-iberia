@@ -1,6 +1,7 @@
 import { unstable_noStore as noStore } from 'next/cache';
 import { db } from '@/lib/db';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 import { Preorders } from './Preorders';
 import { PreorderProductCarousel } from './PreorderProductCarousel';
 import { ProductCard } from './ProductCard';
@@ -14,7 +15,7 @@ export async function PreordersSection() {
   noStore();
   const products = await db.product.findMany({
     where: {
-      visible: true,
+      ...publicCatalogVisibility,
       releaseDate: { gt: new Date() },
     },
     orderBy: [{ releaseDate: 'asc' }, { priority: 'asc' }],

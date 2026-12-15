@@ -14,6 +14,7 @@ export const publicProductSelect = {
   liveOpeningPrice: true,
   notes: true,
   type: true,
+  tcg: { select: { name: true, slug: true } },
   releaseDate: true,
   stock: true,
   imageUrl: true,
@@ -47,6 +48,7 @@ type ProductCoreShape = {
   liveOpeningPrice: { toString(): string } | null;
   notes: string | null;
   type: string | null;
+  tcg?: Product['tcg'];
   releaseDate: Date | null;
   stock: number;
   imageUrl: string | null;
@@ -103,6 +105,7 @@ export function serializePublicProduct(
     b2bPrice: null,
     notes: product.notes,
     type: product.type,
+    tcg: product.tcg,
     releaseDate: inventoryState.releaseDate,
     stock: product.stock,
     imageUrl: product.imageUrl,

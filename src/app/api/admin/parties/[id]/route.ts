@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { captureServerError } from '@/lib/observability/sentry';
 import { isAdminAuthenticated } from '@/lib/admin-auth';
+import { dispatchB2bStockAlerts } from '@/lib/b2b/stock-alerts';
 import { getStartPartyError, isValidTikTokLiveUrl } from '@/lib/parties/core';
 import { lockPartyForUpdate, updatePartyCapacityStatus } from '@/lib/parties/db';
 
@@ -81,8 +82,10 @@ export async function POST(
         return {
           pendingPayments: pending,
           paidParticipations: paid,
+          restockedProductId: party.inventoryReleased ? null : party.productId,
         };
       });
+      if (cancellation.restockedProductId) await dispatchB2bStockAlerts(cancellation.restockedProductId);
       return NextResponse.json({
         success: true,
         pendingPaymentCount: cancellation.pendingPayments.length,

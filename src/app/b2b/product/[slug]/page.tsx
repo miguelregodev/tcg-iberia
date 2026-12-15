@@ -4,6 +4,8 @@ import { Navigation } from '@/components/Navigation';
 import { Footer } from '@/components/Footer';
 import { B2BProductDetailClient } from '@/components/B2BProductDetailClient';
 import { publicProductWithHitCardsSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { Breadcrumbs } from '@/components/Breadcrumbs';
+import { productCatalogBreadcrumbs } from '@/lib/products/breadcrumbs';
 
 export async function generateMetadata({
   params,
@@ -11,11 +13,15 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = await db.product.findUnique({ where: { slug } });
+  const product = await db.product.findUnique({
+    where: { slug, visible: true, tcg: { active: true } },
+    select: { name: true, description: true },
+  });
   if (!product) return { title: 'Producto no encontrado' };
   return {
     title: `${product.name} — Precio B2B | TCG Iberia`,
     description: product.description,
+    robots: { index: false, follow: false },
   };
 }
 
@@ -27,7 +33,7 @@ export default async function B2BProductDetailPage({
   const { slug } = await params;
 
   const product = await db.product.findUnique({
-    where: { slug },
+    where: { slug, visible: true, tcg: { active: true } },
     select: publicProductWithHitCardsSelect,
   });
 
@@ -54,6 +60,7 @@ export default async function B2BProductDetailPage({
   return (
     <>
       <Navigation />
+      <Breadcrumbs items={productCatalogBreadcrumbs(serializedProduct, true)} />
       <B2BProductDetailClient product={serializedProduct} />
       <Footer />
     </>

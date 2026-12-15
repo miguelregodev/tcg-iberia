@@ -1,31 +1,7 @@
-import { Navigation } from "@/components/Navigation";
-import { ProductListPage } from "@/components/ProductListPage";
-import { Footer } from "@/components/Footer";
+import { categoryMetadata, categoryPage } from '@/app/components/CategoryCatalog';
 
-interface PageProps {
-  searchParams: Promise<{ language?: string }>;
-}
-
-export const metadata = {
-  title: "Booster Packs - TCG Iberia",
-  description: "Booster packs Pokémon TCG en múltiples idiomas",
-};
-
-export default async function BoosterPacksPage({ searchParams }: PageProps) {
-  const params = await searchParams;
-  const language = params.language as 'ENGLISH' | 'JAPANESE' | 'KOREAN' | 'SPANISH' | 'CHINESE' | undefined;
-
-  return (
-    <>
-      <Navigation />
-      <ProductListPage
-        title="Booster Packs"
-        productType="pack"
-        language={language}
-        eyebrow="Sobres individuales"
-        subtitle="Sobres sueltos para coleccionistas. Cartas oficiales, listos para abrir."
-      />
-      <Footer />
-    </>
-  );
-}
+export const generateMetadata = categoryMetadata('booster-packs');
+export default categoryPage('booster-packs', {
+  eyebrow: 'Sobres individuales',
+  subtitle: 'Sobres sueltos para coleccionistas. Cartas oficiales, listos para abrir.',
+});

@@ -16,6 +16,8 @@ import { createOrderItemSnapshot } from '@/lib/orders/items';
 import { formatReleaseDate, getProductInventoryState, getProductStatusLabel } from '@/lib/products/state';
 import { LoyaltyTierProgress } from '@/components/LoyaltyTierProgress';
 import { formatLoyaltyPoints, type TierTrackItem } from '@/lib/loyalty/presentation';
+import { computeRetailCartIssues } from '@/lib/cart-issues';
+import { cartLineKey } from '@/lib/b2b/cart';
 
 interface LoyaltyQuote {
   available: string;
@@ -58,6 +60,7 @@ export function CheckoutForm() {
   const [isValidatingStock, setIsValidatingStock] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string[] | null>(null);
+  const [quantityWarning, setQuantityWarning] = useState<string[] | null>(null);
   const [priceWarning, setPriceWarning] = useState<string[] | null>(null);
   const [postalCodeFilled, setPostalCodeFilled] = useState(false);
   const [postalCodeError, setPostalCodeError] = useState<string | null>(null);
@@ -195,15 +198,16 @@ export function CheckoutForm() {
   // Re-validates current cart items against live stock and pricing. Any item that's no
   // longer purchasable (out of stock / unpublished / deleted) gets its quantity zeroed out
   // (removing it from the cart), triggering the shipping-cost recalculation effect
-  // above. Items whose price or discount changed since they were added get refreshed in
-  // the cart. Returns whether every item was valid, the names that were removed, and the
-  // names whose pricing was updated.
+  // above. Lines exceeding the live stock are reduced to what is left. Items whose price or
+  // discount changed since they were added get refreshed in the cart. Returns whether every
+  // item was valid, the names that were removed/reduced, and the names whose pricing was updated.
   const validateCartStock = useCallback(async (): Promise<{
     ok: boolean;
     removedNames: string[];
+    adjustedNames: string[];
     priceChangedNames: string[];
   }> => {
-    if (items.length === 0) return { ok: true, removedNames: [], priceChangedNames: [] };
+    if (items.length === 0) return { ok: true, removedNames: [], adjustedNames: [], priceChangedNames: [] };
 
     const realIds = Array.from(new Set(items.map((item) => item.product.id.replace(/_live$/, ''))));
 
@@ -216,12 +220,13 @@ export function CheckoutForm() {
 
       if (!response.ok) {
         // Fail open: don't block checkout on a transient stock-check error.
-        return { ok: true, removedNames: [], priceChangedNames: [] };
+        return { ok: true, removedNames: [], adjustedNames: [], priceChangedNames: [] };
       }
 
       const { data } = (await response.json()) as {
         data: {
           id: string;
+          stock: number;
           canPurchase: boolean;
           price: number;
           liveOpeningPrice: number | null;
@@ -231,15 +236,26 @@ export function CheckoutForm() {
       const byId = new Map(data.map((d) => [d.id, d]));
 
       const removedNames: string[] = [];
+      const adjustedNames: string[] = [];
       const priceChangedNames: string[] = [];
       const pricingUpdates: { productId: string; price: number; discountPercentage: number | null }[] = [];
+      const issues = computeRetailCartIssues(
+        items,
+        new Map(data.map((d) => [d.id, { canPurchase: d.canPurchase, stock: d.stock }])),
+        cartLineKey,
+      );
       for (const item of items) {
         const realId = item.product.id.replace(/_live$/, '');
         const current = byId.get(realId);
-        if (!current?.canPurchase) {
+        const issue = issues[cartLineKey(item)];
+        if (!current?.canPurchase || (issue && !issue.available)) {
           removedNames.push(item.product.name);
           updateQuantity(item.product.id, 0);
           continue;
+        }
+        if (issue?.available) {
+          adjustedNames.push(item.product.name);
+          updateQuantity(item.product.id, issue.available);
         }
 
         const isLive = item.product.id.endsWith('_live');
@@ -262,13 +278,13 @@ export function CheckoutForm() {
 
       updateItemPricing(pricingUpdates);
 
-      return { ok: removedNames.length === 0, removedNames, priceChangedNames };
+      return { ok: removedNames.length === 0 && adjustedNames.length === 0, removedNames, adjustedNames, priceChangedNames };
     } catch (err) {
       Sentry.captureException(err, {
         tags: { module: 'checkout', action: 'validate_stock' },
       });
       // Fail open: don't block checkout on a transient network error.
-      return { ok: true, removedNames: [], priceChangedNames: [] };
+      return { ok: true, removedNames: [], adjustedNames: [], priceChangedNames: [] };
     }
   }, [items, updateQuantity, updateItemPricing]);
 
@@ -277,9 +293,12 @@ export function CheckoutForm() {
     if (!isHydrated || didRunInitialStockCheck.current) return;
     didRunInitialStockCheck.current = true;
 
-    validateCartStock().then(({ removedNames, priceChangedNames }) => {
+    validateCartStock().then(({ removedNames, adjustedNames, priceChangedNames }) => {
       if (removedNames.length > 0) {
         setStockWarning(removedNames);
+      }
+      if (adjustedNames.length > 0) {
+        setQuantityWarning(adjustedNames);
       }
       if (priceChangedNames.length > 0) {
         setPriceWarning(priceChangedNames);
@@ -360,6 +379,7 @@ export function CheckoutForm() {
     e.preventDefault();
     setError(null);
     setStockWarning(null);
+    setQuantityWarning(null);
     setPriceWarning(null);
     if (redeemLoyaltyPoints && !loyaltyQuote) {
       setError('Espera a que se confirme el resumen de puntos o revisa la cantidad.');
@@ -372,7 +392,7 @@ export function CheckoutForm() {
     // customer, and stop here — do NOT redirect to Redsys. The customer must review the
     // new totals and submit again.
     setIsValidatingStock(true);
-    const { ok, removedNames, priceChangedNames } = await validateCartStock();
+    const { ok, removedNames, adjustedNames, priceChangedNames } = await validateCartStock();
     setIsValidatingStock(false);
 
     if (priceChangedNames.length > 0) {
@@ -380,7 +400,8 @@ export function CheckoutForm() {
     }
 
     if (!ok) {
-      setStockWarning(removedNames);
+      if (removedNames.length > 0) setStockWarning(removedNames);
+      if (adjustedNames.length > 0) setQuantityWarning(adjustedNames);
       return;
     }
 
@@ -534,6 +555,14 @@ export function CheckoutForm() {
                   <p className="text-warning font-semibold mb-1">Algunos productos ya no están disponibles</p>
                   <p className="text-warning text-sm">
                     Hemos eliminado de tu pedido: {stockWarning.join(', ')}. Revisa tu pedido antes de continuar.
+                  </p>
+                </div>
+              )}
+              {quantityWarning && quantityWarning.length > 0 && (
+                <div role="alert" className="p-4 bg-warning-bg border border-warning/30 rounded-lg">
+                  <p className="text-warning font-semibold mb-1">No hay stock suficiente para algunas cantidades</p>
+                  <p className="text-warning text-sm">
+                    Hemos ajustado a las unidades disponibles: {quantityWarning.join(', ')}. Revisa tu pedido antes de continuar.
                   </p>
                 </div>
               )}

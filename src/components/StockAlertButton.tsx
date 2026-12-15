@@ -11,6 +11,7 @@ type StockAlertButtonProps = {
   productName: string;
   productCategory?: string;
   productPrice?: number;
+  storefront?: 'b2b';
   className?: string;
 };
 
@@ -25,9 +26,11 @@ export function StockAlertButton({
   productName,
   productCategory,
   productPrice,
+  storefront,
   className = '',
 }: StockAlertButtonProps) {
   const { data: session } = useSession();
+  const isB2B = storefront === 'b2b';
 
   const [submitting, setSubmitting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -42,11 +45,12 @@ export function StockAlertButton({
   const sendSubscription = async (email?: string) => {
     setSubmitting(true);
     try {
-      const res = await fetch('/api/stock-alerts', {
+      const res = await fetch(isB2B ? '/api/b2b/saved-products' : '/api/stock-alerts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productId,
+          ...(isB2B ? { kind: 'stock-alert' } : {}),
           ...(email ? { email } : {}),
         }),
       });
@@ -60,7 +64,7 @@ export function StockAlertButton({
       if (json.alreadyExists) {
         setAlreadySubscribed(true);
         showToast('Ya tienes una alerta activa para este producto.');
-        return;
+        return true;
       }
 
       setAlreadySubscribed(true);
@@ -73,6 +77,7 @@ export function StockAlertButton({
         price: productPrice,
         emailDomain: getEmailDomain(email ?? session?.user?.email ?? undefined),
       });
+      return true;
     } catch (error) {
       Sentry.captureException(error, {
         tags: { module: 'StockAlertButton', action: 'create_alert' },
@@ -80,7 +85,7 @@ export function StockAlertButton({
       });
 
       showToast(error instanceof Error ? error.message : 'Ha ocurrido un error. Inténtalo de nuevo.');
-      throw error;
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -92,7 +97,7 @@ export function StockAlertButton({
       return;
     }
 
-    if (session?.user?.email) {
+    if (isB2B || session?.user?.email) {
       await sendSubscription();
       return;
     }
@@ -101,12 +106,7 @@ export function StockAlertButton({
   };
 
   const handleGuestSubmit = async (email: string) => {
-    try {
-      await sendSubscription(email);
-      setModalOpen(false);
-    } catch {
-      // Modal keeps open and StockAlertModal handles input validation feedback.
-    }
+    if (await sendSubscription(email)) setModalOpen(false);
   };
 
   return (
@@ -140,12 +140,12 @@ export function StockAlertButton({
         )}
       </div>
 
-      <StockAlertModal
+      {!isB2B && <StockAlertModal
         isOpen={modalOpen}
         loading={submitting}
         onClose={() => setModalOpen(false)}
         onSubmit={handleGuestSubmit}
-      />
+      />}
     </>
   );
 }

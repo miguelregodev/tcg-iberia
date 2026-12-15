@@ -3,7 +3,9 @@
 import React, { memo } from 'react';
 import { Product } from '@/types';
 import { ProductCard } from './ProductCard';
+import { ProductCardB2B } from './ProductCardB2B';
 import { PRODUCTS_PER_BATCH } from '@/hooks/useInfiniteReveal';
+import { availableB2bVariants, lowestB2bPrice, type B2bVariantProduct } from '@/lib/b2b/variants';
 
 interface ProductGridInfiniteProps {
   /** Full filtered product array — this component slices it internally. */
@@ -17,6 +19,7 @@ interface ProductGridInfiniteProps {
   /** Show the language flag badge on each card. Defaults to true. */
   showLanguageFlag?: boolean;
   showAddToCart?: boolean;
+  wholesalePrices?: ReadonlyMap<string, B2bVariantProduct>;
   /** Called when a product link is clicked, before navigating away. */
   onNavigateAway?: () => void;
 }
@@ -31,15 +34,24 @@ const AnimatedCard = memo(function AnimatedCard({
   animationDelay,
   showLanguageFlag,
   showAddToCart,
+  wholesale,
+  wholesalePrice,
 }: {
   product: Product;
   animationDelay: number;
   showLanguageFlag: boolean;
   showAddToCart: boolean;
+  wholesale: boolean;
+  wholesalePrice?: B2bVariantProduct;
 }) {
   return (
     <div className="product-reveal" style={{ animationDelay: `${animationDelay}ms` }}>
-      <ProductCard product={product} showLanguageFlag={showLanguageFlag} showAddToCart={showAddToCart} />
+      {wholesale ? (
+        <ProductCardB2B product={product} b2bPrice={lowestB2bPrice(wholesalePrice)}
+          isPurchasable={availableB2bVariants(wholesalePrice).length > 0} />
+      ) : (
+        <ProductCard product={product} showLanguageFlag={showLanguageFlag} showAddToCart={showAddToCart} />
+      )}
     </div>
   );
 });
@@ -57,6 +69,7 @@ export const ProductGridInfinite = memo(function ProductGridInfinite({
   hasMore,
   showLanguageFlag = true,
   showAddToCart = false,
+  wholesalePrices,
   onNavigateAway,
 }: ProductGridInfiniteProps) {
   const visible = products.slice(0, visibleCount);
@@ -73,7 +86,8 @@ export const ProductGridInfinite = memo(function ProductGridInfinite({
           // Stagger delay within each batch: 0 → 60 → 120 … → max 600 ms.
           const delay = Math.min((index % PRODUCTS_PER_BATCH) * 60, 600);
           return (
-            <AnimatedCard key={product.id} product={product} animationDelay={delay} showLanguageFlag={showLanguageFlag} showAddToCart={showAddToCart} />
+            <AnimatedCard key={product.id} product={product} animationDelay={delay} showLanguageFlag={showLanguageFlag}
+              showAddToCart={showAddToCart} wholesale={!!wholesalePrices} wholesalePrice={wholesalePrices?.get(product.id)} />
           );
         })}
       </div>
