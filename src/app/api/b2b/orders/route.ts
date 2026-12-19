@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
       idempotencyKey: optionalString(body.idempotencyKey, 100),
       initialStatus: 'PENDING',
       rejectOnUnpricedLines: true,
+      enforceMinimumOrder: true,
     });
 
     if (!duplicate) {

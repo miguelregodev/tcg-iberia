@@ -39,6 +39,9 @@ export function initPostHog() {
       maskInputOptions: {
         password: true,
       },
+      // The server-rendered favorites response includes customer identities.
+      maskCapturedNetworkRequestFn: (request) =>
+        /^(?:https?:\/\/[^/]+)?\/admin\/favorites\/?(?:[?#]|$)/.test(request.name) ? null : request,
     },
   });
 

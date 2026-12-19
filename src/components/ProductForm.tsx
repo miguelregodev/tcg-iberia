@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Product, HitCard } from '@/types';
+import { Product, HitCard, type TradingCardGame } from '@/types';
 import { ImageUpload } from './ImageUpload';
 import { HitCardForm } from './HitCardForm';
 
@@ -73,18 +73,20 @@ function FormSection({
 
 function Field({
   label,
+  htmlFor,
   required,
   hint,
   children,
 }: {
   label: string;
+  htmlFor?: string;
   required?: boolean;
   hint?: string;
   children: React.ReactNode;
 }) {
   return (
     <div>
-      <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+      <label htmlFor={htmlFor} className="block text-sm font-semibold text-gray-700 mb-1.5">
         {label}
         {required && <span className="text-red-500 ml-1">*</span>}
       </label>
@@ -115,6 +117,7 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
     stock: seed?.stock ? String(seed.stock) : '',
     imageUrl: seed?.imageUrl || '',
     language: seed?.language || 'ENGLISH',
+    tcgId: seed?.tcgId ?? '',
     priority: seed?.priority ?? 999,
     visible: seed?.visible ?? true,
     weightGrams: seed?.weightGrams ? String(seed.weightGrams) : '',
@@ -124,6 +127,27 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [games, setGames] = useState<TradingCardGame[] | null>(null);
+  const [gamesError, setGamesError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/admin/tcgs', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Failed to load TCGs (${response.status})`);
+        const options: TradingCardGame[] = await response.json();
+        if (!controller.signal.aborted) setGames(options);
+      })
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        console.error(cause);
+        setGamesError(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const gameOptions = games?.filter((game) => game.active || game.id === product?.tcgId);
+  const tcgId = gameOptions?.some((game) => game.id === formData.tcgId) ? formData.tcgId : '';
 
   const [hitCards, setHitCards] = useState<HitCard[]>([]);
   const [showHitCardForm, setShowHitCardForm] = useState(false);
@@ -193,9 +217,12 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
         !formData.name ||
         !formData.description ||
         formData.price === '' ||
-        formData.stock === ''
+        formData.stock === '' ||
+        !tcgId
       ) {
-        setError('Nombre, descripción, precio y stock son obligatorios.');
+        setError(tcgId
+          ? 'Nombre, descripción, precio y stock son obligatorios.'
+          : 'Selecciona el juego (TCG) del producto.');
         setLoading(false);
         return;
       }
@@ -234,6 +261,7 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
           stock: parseInt(String(formData.stock), 10),
           imageUrl: formData.imageUrl || null,
           language: formData.language,
+          tcgId,
           priority: parseInt(String(formData.priority), 10) || 999,
           visible: formData.visible,
           weightGrams:
@@ -345,7 +373,17 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
                 />
               </Field>
 
-              <div className="grid md:grid-cols-2 gap-4">
+              <div className="grid md:grid-cols-3 gap-4">
+                <Field label="Juego (TCG)" htmlFor="product-tcg" required>
+                  <select id="product-tcg" name="tcgId" value={tcgId} onChange={handleChange}
+                    className={inputClass} required disabled={loading || !games}>
+                    <option value="">{games ? 'Selecciona un juego' : 'Cargando juegos…'}</option>
+                    {gameOptions?.map((game) => (
+                      <option key={game.id} value={game.id}>{game.name}{game.active ? '' : ' (inactivo)'}</option>
+                    ))}
+                  </select>
+                  {gamesError && <p role="alert" className="mt-1 text-sm text-red-700">No se han podido cargar los juegos. Vuelve a abrir el formulario.</p>}
+                </Field>
                 <Field label="Tipo de producto">
                   <select
                     name="type"

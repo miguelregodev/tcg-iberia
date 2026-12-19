@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 // Fisher–Yates shuffle (in-place).
 function shuffle<T>(arr: T[]): T[] {
@@ -21,8 +23,8 @@ export async function GET(request: NextRequest) {
       48,
     );
 
-    const where: any = {
-      visible: true,
+    const where: Prisma.ProductWhereInput = {
+      ...publicCatalogVisibility,
       stock: { gt: 0 },
     };
     if (excludeId) {

@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const rows = await db.product.findMany({
-      where: { id: { in: ids }, visible: true },
+      where: { id: { in: ids }, visible: true, tcg: { active: true } },
       select: { id: true, b2bPrice: true, b2bPriceNoShrink: true, stock: true, noShrinkStock: true },
     });
 

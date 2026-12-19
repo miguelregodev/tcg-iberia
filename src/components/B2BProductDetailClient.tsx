@@ -11,6 +11,9 @@ import { useB2BSession } from '@/context/B2BSessionContext';
 import { useB2BPrices } from '@/hooks/useB2BPrices';
 import { B2BModal } from '@/components/B2BModal';
 import { getB2BStockLabel, getProductInventoryState, formatReleaseDate } from '@/lib/products/state';
+import { productTypeHasGame } from '@/lib/products/categories';
+import { FavoriteButton } from '@/components/FavoriteButton';
+import { StockAlertButton } from '@/components/StockAlertButton';
 
 interface Props {
   product: Product;
@@ -218,6 +221,7 @@ export function B2BProductDetailClient({ product }: Props) {
             <h1 className="text-2xl lg:text-3xl font-bold text-text-primary mb-2 leading-tight">
               {product.name}
             </h1>
+            {product.tcg && productTypeHasGame(product.type) && <p className="text-sm font-semibold text-text-secondary">{product.tcg.name}</p>}
 
             {inventoryState.isPreorder && releaseDate && (
               <p className="text-sm font-semibold text-premium-gold mb-4">
@@ -349,33 +353,56 @@ export function B2BProductDetailClient({ product }: Props) {
               </div>
             </div>
 
-            {/* Add to cart */}
             {cartError && <p role="alert" className="text-danger mb-3">{cartError}</p>}
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={maxAddable === 0}
-              className={`w-full py-4 px-8 rounded-xl text-base font-bold transition-all shadow-elevated mb-4 flex items-center justify-center gap-2 ${
-                addedToCart
-                  ? 'bg-success text-dark-bg scale-95'
-                  : maxAddable > 0
-                  ? 'bg-premium-gold hover:bg-premium-gold_dark text-dark-bg hover:scale-[1.02] active:scale-[0.98]'
-                  : 'bg-dark-surfaceHover text-text-muted cursor-not-allowed'
-              }`}
-            >
-              <Image
-                src="/images/add-to-cart.png"
-                alt=""
-                width={20}
-                height={20}
-                className={`w-5 h-5 ${maxAddable === 0 || addedToCart ? 'icon-invert' : ''}`}
-              />
-              {addedToCart
-                ? '✓ Añadido al carrito'
-                : inventoryState.isPreorder
-                ? 'Reservar'
-                : 'Añadir al carrito'}
-            </button>
+            <div className="flex items-stretch gap-3 mb-4">
+              {variants.length > 0 && !variants.some((option) => option.available) ? (
+                <StockAlertButton
+                  key={product.id}
+                  productId={product.id}
+                  productName={product.name}
+                  productCategory={product.type ?? undefined}
+                  storefront="b2b"
+                  className="flex-1"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleAddToCart}
+                  disabled={maxAddable === 0}
+                  className={`flex-1 py-4 px-8 rounded-xl text-base font-bold transition-all shadow-elevated flex items-center justify-center gap-2 ${
+                    addedToCart
+                      ? 'bg-success text-dark-bg scale-95'
+                      : maxAddable > 0
+                      ? 'bg-premium-gold hover:bg-premium-gold_dark text-dark-bg hover:scale-[1.02] active:scale-[0.98]'
+                      : 'bg-dark-surfaceHover text-text-muted cursor-not-allowed'
+                  }`}
+                >
+                  <Image
+                    src="/images/add-to-cart.png"
+                    alt=""
+                    width={20}
+                    height={20}
+                    className={`w-5 h-5 ${maxAddable === 0 || addedToCart ? 'icon-invert' : ''}`}
+                  />
+                  {addedToCart
+                    ? '✓ Añadido al carrito'
+                    : inventoryState.isPreorder
+                    ? 'Reservar'
+                    : 'Añadir al carrito'}
+                </button>
+              )}
+              {variants.length > 0 && (
+                <FavoriteButton
+                  key={product.id}
+                  storefront="b2b"
+                  productId={product.id}
+                  productName={product.name}
+                  productCategory={product.type ?? undefined}
+                  productPrice={effectivePrice ?? undefined}
+                  className="w-14 h-auto shrink-0"
+                />
+              )}
+            </div>
 
             <p className="text-xs text-center text-text-muted">
               Las solicitudes de pedido B2B se confirman por email tras la revisión del equipo de

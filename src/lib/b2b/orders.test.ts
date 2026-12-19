@@ -210,6 +210,29 @@ describe('createB2bOrder', () => {
       })
     ).rejects.toMatchObject({ status: 422 });
   });
+
+  it('enforces the booster box minimum across sealed and No Shrink lines for customer orders', async () => {
+    mocks.db.product.findMany.mockResolvedValue([
+      { id: 'bb', name: 'Box', slug: 'box', language: 'JAPANESE', type: 'Booster Box', imageUrl: null, b2bPrice: 121, b2bPriceNoShrink: 110, stock: 20, noShrinkStock: 20, visible: true },
+      { id: 'etb', name: 'ETB', slug: 'etb', language: 'ENGLISH', type: 'Elite Trainer Box', imageUrl: null, b2bPrice: 50, b2bPriceNoShrink: null, stock: 20, noShrinkStock: 0, visible: true },
+    ]);
+    mocks.db.sequence.update.mockResolvedValue({ value: 5 });
+    mocks.db.b2bOrder.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'new', ...data }));
+    const input = (boxes: number) => ({
+      customer: customer as never,
+      lines: [
+        { productId: 'bb', variant: 'SEALED' as const, quantity: boxes - 4, discountPercent: 0 },
+        { productId: 'bb', variant: 'NO_SHRINK' as const, quantity: 4, discountPercent: 0 },
+        { productId: 'etb', quantity: 5, discountPercent: 0 },
+      ],
+      shippingCostCents: 0, notes: null, internalNotes: null, source: 'CUSTOMER' as const, actor: 'customer',
+      idempotencyKey: null, initialStatus: 'PENDING' as const, rejectOnUnpricedLines: true, enforceMinimumOrder: true,
+    });
+
+    await expect(createB2bOrder(input(9))).rejects.toMatchObject({ status: 422, message: expect.stringContaining('10 booster boxes') });
+    expect(mocks.db.b2bOrder.create).not.toHaveBeenCalled();
+    await expect(createB2bOrder(input(10))).resolves.toMatchObject({ duplicate: false });
+  });
 });
 
 describe('modifyB2bOrder', () => {

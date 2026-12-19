@@ -10,6 +10,7 @@ const NAV_LINKS = [
   { href: '/admin/lotteries', label: 'Sorteos' },
   { href: '/admin/media-library', label: 'Biblioteca Multimedia' },
   { href: '/admin/products', label: 'Productos' },
+  { href: '/admin/favorites', label: 'Favoritos' },
   { href: '/admin/banners', label: 'Banners' },
   { href: '/admin/hero-slides', label: 'Hero Home' },
   { href: '/admin/price-import', label: 'Precios' },
@@ -29,14 +30,14 @@ export function AdminNav() {
   return (
     <nav className="bg-white border-b border-gray-200">
       <div className="container-custom px-4 py-4 flex justify-between items-center gap-4">
-        <div className="flex items-center gap-8">
+        <div className="flex min-w-0 items-center gap-8">
           <Link
             href="/admin"
-            className="text-2xl font-bold text-red-600"
+            className="shrink-0 text-2xl font-bold text-red-600"
           >
             Admin Panel
           </Link>
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden flex-wrap items-center gap-1 md:flex">
             {NAV_LINKS.map((link) => {
               const active =
                 pathname === link.href || pathname?.startsWith(`${link.href}/`);
@@ -58,7 +59,7 @@ export function AdminNav() {
         </div>
         <button
           onClick={handleLogout}
-          className="btn btn-secondary text-sm"
+          className="btn btn-secondary shrink-0 text-sm"
         >
           Logout
         </button>

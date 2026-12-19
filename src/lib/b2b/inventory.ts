@@ -57,7 +57,7 @@ async function applyInventoryDeltas(
   deltas: InventoryDelta[],
   actor: string,
   orderId: string,
-): Promise<void> {
+): Promise<string[]> {
   // Consistent product ordering prevents deadlocks for overlapping multi-line orders.
   const sorted = deltas
     .filter((d) => d.delta !== 0)
@@ -80,6 +80,7 @@ async function applyInventoryDeltas(
       })),
     });
   }
+  return [...new Set(sorted.filter(({ delta }) => delta > 0).map(({ productId }) => productId))];
 }
 
 /** Custom and pre-order lines were never debited and are skipped in both directions. */
@@ -89,13 +90,13 @@ export async function changeB2bInventory(
   direction: 'debit' | 'restore',
   actor: string,
   orderId: string,
-): Promise<void> {
+): Promise<string[]> {
   const sign = direction === 'debit' ? -1 : 1;
   const deltas = lines
     .filter((line) => !line.preorder && !line.custom)
     .map(validLine)
     .map(({ productId, variant, quantity }) => ({ productId, variant, delta: sign * quantity }));
-  await applyInventoryDeltas(tx, deltas, actor, orderId);
+  return applyInventoryDeltas(tx, deltas, actor, orderId);
 }
 
 /**
@@ -108,7 +109,7 @@ export async function reconcileB2bInventory(
   next: InventoryLine[],
   actor: string,
   orderId: string,
-): Promise<void> {
+): Promise<string[]> {
   const net = new Map<string, InventoryDelta>();
   const add = (lines: InventoryLine[], sign: 1 | -1) => {
     for (const line of lines) {
@@ -122,5 +123,5 @@ export async function reconcileB2bInventory(
   };
   add(previous, 1);
   add(next, -1);
-  await applyInventoryDeltas(tx, Array.from(net.values()), actor, orderId);
+  return applyInventoryDeltas(tx, Array.from(net.values()), actor, orderId);
 }

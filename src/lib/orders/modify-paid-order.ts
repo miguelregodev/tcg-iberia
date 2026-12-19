@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
+import { dispatchB2bStockAlerts } from '@/lib/b2b/stock-alerts';
 import type { OrderItemSnapshot } from './items';
 import {
   getModificationBlockReason,
@@ -10,7 +11,7 @@ import {
 } from './modification';
 
 export async function modifyPaidOrder(orderId: string, requested: RequestedLine[], actor: string) {
-  return db.$transaction(async (tx) => {
+  const { result, restocked } = await db.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
     if (locked.length === 0) throw new OrderModificationError('Pedido no encontrado.', 404);
 
@@ -50,6 +51,7 @@ export async function modifyPaidOrder(orderId: string, requested: RequestedLine[
       products,
     });
 
+    const restocked: string[] = [];
     if (order.stockReservedAt) {
       for (const [productId, delta] of plan.stockDeltas) {
         if (delta > 0) {
@@ -61,10 +63,11 @@ export async function modifyPaidOrder(orderId: string, requested: RequestedLine[
             throw new OrderModificationError(`Stock insuficiente: ${products.get(productId)?.name ?? productId}.`, 409);
           }
         } else {
-          await tx.product.updateMany({
+          const updated = await tx.product.updateMany({
             where: { id: productId },
             data: { stock: { increment: -delta } },
           });
+          if (updated.count) restocked.push(productId);
         }
       }
     }
@@ -89,6 +92,11 @@ export async function modifyPaidOrder(orderId: string, requested: RequestedLine[
       },
     });
 
-    return { previousTotal: Number(previousTotal), newTotal: plan.newTotal, items: plan.newItems };
+    return {
+      result: { previousTotal: Number(previousTotal), newTotal: plan.newTotal, items: plan.newItems },
+      restocked,
+    };
   });
+  for (const productId of restocked) await dispatchB2bStockAlerts(productId);
+  return result;
 }

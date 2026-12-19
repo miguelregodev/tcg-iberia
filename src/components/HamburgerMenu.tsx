@@ -11,8 +11,6 @@ interface HamburgerMenuProps {
   onOpenB2B?: () => void;
 }
 
-type Category = 'booster-boxes' | 'booster-packs' | 'booster-bundles' | 'etbs';
-
 interface MenuChild {
   key: string;
   label: string;
@@ -23,7 +21,7 @@ interface MenuItem {
   key: string;
   label: string;
   href?: string;
-  category?: Category;
+  category?: string;
   /** Static submenu of plain links (no language filtering), e.g. Singles -> PSA / Raw. */
   children?: MenuChild[];
   /** Custom action instead of navigation (e.g. open a modal). */
@@ -38,7 +36,7 @@ const MENU_ITEMS: MenuItem[] = [
   { key: 'booster-bundles', label: 'Booster Bundles', category: 'booster-bundles' },
   { key: 'etbs', label: 'Elite Trainer Boxes', category: 'etbs' },
   { key: 'accesorios', label: 'Accesorios', href: '/accesorios' },
-  { key: 'mystery-packs', label: 'Mystery Packs', href: '/mystery-packs' },
+  { key: 'mystery-packs', label: 'Mystery Packs', category: 'mystery-packs' },
   {
     key: 'singles',
     label: 'Singles',
@@ -193,7 +191,7 @@ export function HamburgerMenu({ onClose, onOpenB2B }: HamburgerMenuProps) {
 
               {isExpanded && item.category && (
                 <div className="animate-accordion">
-                  <LanguageSubmenu category={item.category} onClose={onClose} />
+                  <LanguageSubmenu key={`${item.category}:${isB2B}`} category={item.category} wholesale={isB2B} onClose={onClose} />
                 </div>
               )}
 

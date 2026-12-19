@@ -31,6 +31,7 @@ import type {
 import * as Sentry from '@sentry/nextjs';
 import { db } from '@/lib/db';
 import { B2B_INVENTORY_TX_OPTIONS, changeB2bInventory, reconcileB2bInventory } from './inventory';
+import { dispatchB2bStockAlerts } from './stock-alerts';
 import { getTrackingUrl } from '@/lib/shipping/tracking-urls';
 import type {
   B2bAdminDocumentView,
@@ -45,6 +46,7 @@ import type {
 import { recordB2bOrderEvent, recordB2bOrderEventSafe } from './audit';
 import { B2bServiceError } from './errors';
 import { generateB2bOrderNumber } from './order-numbers';
+import { b2bMinimumOrderError, countB2bBoosterBoxes } from './order-minimum';
 import {
   canAccept,
   canCancel,
@@ -84,7 +86,7 @@ export async function loadPricingProducts(ids: string[], client: Prisma.Transact
   if (productIds.length === 0) return new Map();
   const rows = await client.product.findMany({
     where: { id: { in: productIds } },
-    select: { id: true, name: true, slug: true, language: true, imageUrl: true, b2bPrice: true, b2bPriceNoShrink: true, stock: true, noShrinkStock: true, visible: true },
+    select: { id: true, name: true, slug: true, language: true, imageUrl: true, type: true, b2bPrice: true, b2bPriceNoShrink: true, stock: true, noShrinkStock: true, visible: true },
   });
   return new Map(
     rows.map((p) => [p.id, {
@@ -121,6 +123,8 @@ export interface CreateB2bOrderInput {
   initialStatus: 'PENDING' | 'ACCEPTED';
   /** Admin flow: reject the whole order if any product cannot be priced. */
   rejectOnUnpricedLines: boolean;
+  /** Customer flow: enforce the minimum number of booster boxes per order. */
+  enforceMinimumOrder?: boolean;
 }
 
 export interface CreateB2bOrderResult {
@@ -169,6 +173,12 @@ export async function createB2bOrder(input: CreateB2bOrderInput): Promise<Create
       });
       if (pricing.rejections.length > 0 || pricing.items.length === 0) {
         throw new B2bServiceError('Hay variantes sin precio o sin stock suficiente. Revisa el pedido.', 422);
+      }
+      if (input.enforceMinimumOrder) {
+        const minimumError = b2bMinimumOrderError(countB2bBoosterBoxes(
+          pricing.items.map((item) => ({ type: products.get(item.productId)?.type, quantity: item.quantity })),
+        ));
+        if (minimumError) throw new B2bServiceError(minimumError, 422);
       }
       const orderNumber = await generateB2bOrderNumber(tx);
       const created = await tx.b2bOrder.create({
@@ -248,7 +258,7 @@ async function applyGuardedUpdate(
   actor: string,
   events: PendingEvent[]
 ): Promise<OrderWithCustomer> {
-  return db.$transaction(async (tx) => {
+  const { updated, restocked } = await db.$transaction(async (tx) => {
     const release = order.inventoryDebited && (
       data.status === 'CANCELLED' || data.status === 'REJECTED'
     );
@@ -268,10 +278,15 @@ async function applyGuardedUpdate(
         409
       );
     }
-    if (release) await changeB2bInventory(tx, readOrderItems(order.items), 'restore', actor, order.id);
+    const restocked = release
+      ? await changeB2bInventory(tx, readOrderItems(order.items), 'restore', actor, order.id)
+      : [];
     for (const e of events) await recordB2bOrderEvent(tx, order.id, e.type, actor, e.metadata);
-    return tx.b2bOrder.findUniqueOrThrow({ where: { id: order.id }, include: { customer: true } });
+    const updated = await tx.b2bOrder.findUniqueOrThrow({ where: { id: order.id }, include: { customer: true } });
+    return { updated, restocked };
   }, B2B_INVENTORY_TX_OPTIONS);
+  for (const productId of restocked) await dispatchB2bStockAlerts(productId);
+  return updated;
 }
 
 /**
@@ -335,7 +350,7 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
   const shipping = parseShippingCost(input.rawShippingCost);
   if ('error' in shipping) throw new B2bServiceError(shipping.error, 422);
 
-  return db.$transaction(async (tx) => {
+  const { updated, restocked } = await db.$transaction(async (tx) => {
     // Claim the order before restoring its old quantities, so a competing
     // edit/cancellation cannot release the same inventory twice.
     const claimed = await tx.b2bOrder.updateMany({
@@ -354,7 +369,7 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
 
     // Only variants whose stocked quantity changed touch the inventory; legacy
     // orders that never debited are treated as holding nothing.
-    await reconcileB2bInventory(tx, order.inventoryDebited ? readOrderItems(order.items) : [], pricing.items, input.actor, order.id);
+    const restocked = await reconcileB2bInventory(tx, order.inventoryDebited ? readOrderItems(order.items) : [], pricing.items, input.actor, order.id);
     const updated = await tx.b2bOrder.update({
       where: { id: order.id },
       data: {
@@ -377,8 +392,10 @@ export async function modifyB2bOrder(input: ModifyB2bOrderInput): Promise<OrderW
       lines: pricing.items.length,
       shippingCost: pricing.shippingCost,
     });
-    return updated;
+    return { updated, restocked };
   }, B2B_INVENTORY_TX_OPTIONS);
+  for (const productId of restocked) await dispatchB2bStockAlerts(productId);
+  return updated;
 }
 
 export async function acceptB2bOrder(orderId: string, actor: string): Promise<OrderWithCustomer> {

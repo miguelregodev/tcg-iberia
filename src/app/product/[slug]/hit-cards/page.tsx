@@ -4,6 +4,7 @@ import { Navigation } from '@/components/Navigation';
 import { Footer } from '@/components/Footer';
 import { HitCardsClient } from '@/components/HitCardsClient';
 import { publicProductWithHitCardsSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 export async function generateMetadata({
   params,
@@ -13,7 +14,8 @@ export async function generateMetadata({
   const { slug } = await params;
 
   const product = await db.product.findUnique({
-    where: { slug },
+    where: { slug, ...publicCatalogVisibility },
+    select: { name: true },
   });
 
   if (!product) {
@@ -36,7 +38,7 @@ export default async function HitCardsPage({
   const { slug } = await params;
 
   const product = await db.product.findUnique({
-    where: { slug },
+    where: { slug, ...publicCatalogVisibility },
     select: publicProductWithHitCardsSelect,
   });
 

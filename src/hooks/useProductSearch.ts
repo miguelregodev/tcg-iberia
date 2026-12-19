@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Product } from '@/types';
+import { catalogHref, type CatalogFilters } from '@/lib/products/catalog-filters';
 import {
   SEARCH_MIN_QUERY_LENGTH,
   type SearchResponse,
@@ -19,6 +20,7 @@ export interface UseProductSearchOptions {
   debounceMs?: number;
   /** Disable network calls (e.g. when the search panel is closed). */
   enabled?: boolean;
+  filters?: CatalogFilters;
 }
 
 export interface UseProductSearchResult {
@@ -43,7 +45,9 @@ export function useProductSearch({
   limit = 5,
   debounceMs = 300,
   enabled = true,
+  filters,
 }: UseProductSearchOptions): UseProductSearchResult {
+  const { category, tcg, language } = filters ?? {};
   const [status, setStatus] = useState<ProductSearchStatus>('idle');
   const [products, setProducts] = useState<Product[]>([]);
   const [total, setTotal] = useState(0);
@@ -86,10 +90,8 @@ export function useProductSearch({
       controllerRef.current = controller;
 
       try {
-        const params = new URLSearchParams({
-          q: trimmed,
-          limit: String(limit),
-        });
+        const params = new URL(catalogHref('/api/search', { category, tcg, language, q: trimmed }), 'http://localhost').searchParams;
+        params.set('limit', String(limit));
         const res = await fetch(`/api/search?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -114,8 +116,9 @@ export function useProductSearch({
 
     return () => {
       clearTimeout(handle);
+      controllerRef.current?.abort();
     };
-  }, [query, limit, debounceMs, enabled]);
+  }, [query, limit, debounceMs, enabled, category, tcg, language]);
 
   // Final unmount cleanup
   useEffect(() => {

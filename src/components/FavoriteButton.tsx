@@ -11,6 +11,7 @@ interface FavoriteButtonProps {
   productName: string;
   productCategory?: string;
   productPrice?: number;
+  storefront?: 'b2b';
   /** Extra classes applied to the outer wrapper */
   className?: string;
 }
@@ -20,9 +21,14 @@ export function FavoriteButton({
   productName,
   productCategory,
   productPrice,
+  storefront,
   className = '',
 }: FavoriteButtonProps) {
   const { data: session, status } = useSession();
+  const isB2B = storefront === 'b2b';
+  const isAuthenticated = isB2B || !!session?.user;
+  const sessionLoading = !isB2B && status === 'loading';
+  const endpoint = isB2B ? '/api/b2b/saved-products' : '/api/user/favorites';
   const [isFavorited, setIsFavorited] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
@@ -41,39 +47,46 @@ export function FavoriteButton({
 
   // Load favorite status once the session is known
   useEffect(() => {
-    if (status === 'loading') return;
-    if (!session?.user) {
+    if (sessionLoading) return;
+    if (!isAuthenticated) {
+      setIsFavorited(false);
       setLoading(false);
       return;
     }
 
+    const controller = new AbortController();
+    setLoading(true);
     const load = async () => {
       try {
-        const res = await fetch(`/api/user/favorites?productId=${encodeURIComponent(productId)}`);
+        const res = await fetch(`${endpoint}?productId=${encodeURIComponent(productId)}`, { signal: controller.signal });
         if (!res.ok) throw new Error('Failed to load favorite status');
         const json = await res.json();
-        setIsFavorited(json.isFavorited ?? false);
+        if (!controller.signal.aborted) setIsFavorited(json.isFavorited ?? false);
       } catch (err) {
+        if (controller.signal.aborted) return;
         Sentry.captureException(err, {
           tags: { module: 'FavoriteButton', productId },
         });
+        showToast('No se pudieron cargar los favoritos.');
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
-    load();
-  }, [session, status, productId]);
+    void load();
+    return () => controller.abort();
+  }, [endpoint, isAuthenticated, session?.user?.id, sessionLoading, productId, showToast]);
 
   const handleToggle = async () => {
     // Not authenticated — prompt login
-    if (!session?.user) {
+    if (!isAuthenticated) {
       setIsLoginOpen(true);
       return;
     }
 
     // Optimistic update
     const wasAlreadyFavorited = isFavorited;
+    setLoading(true);
     setIsFavorited(!wasAlreadyFavorited);
     triggerBurst();
 
@@ -86,14 +99,14 @@ export function FavoriteButton({
 
     try {
       if (wasAlreadyFavorited) {
-        const res = await fetch(`/api/user/favorites?productId=${encodeURIComponent(productId)}`, {
+        const res = await fetch(`${endpoint}?productId=${encodeURIComponent(productId)}`, {
           method: 'DELETE',
         });
         if (!res.ok) throw new Error('Failed to remove favorite');
         trackFavoriteRemoved(analyticsPayload);
         showToast('Eliminado de favoritos');
       } else {
-        const res = await fetch('/api/user/favorites', {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ productId }),
@@ -109,6 +122,8 @@ export function FavoriteButton({
       Sentry.captureException(err, {
         tags: { module: 'FavoriteButton', action: wasAlreadyFavorited ? 'remove' : 'add', productId },
       });
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -122,7 +137,7 @@ export function FavoriteButton({
           aria-label={isFavorited ? 'Eliminar de favoritos' : 'Añadir a favoritos'}
           aria-pressed={isFavorited}
           title={
-            !session?.user
+            !isAuthenticated
               ? 'Inicia sesión para guardar favoritos'
               : isFavorited
               ? 'Eliminar de favoritos'
@@ -191,7 +206,7 @@ export function FavoriteButton({
       </div>
 
       {/* Login modal — shown when unauthenticated user tries to favorite */}
-      <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
+      {!isB2B && <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />}
     </>
   );
 }

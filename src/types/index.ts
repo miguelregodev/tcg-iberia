@@ -59,7 +59,16 @@ export interface RevenueDayDetail {
   totalPages: number;
 }
 
+export interface TradingCardGame {
+  id: string;
+  name: string;
+  slug: string;
+  active: boolean;
+}
+
 export type Product = {
+  tcgId?: string;
+  tcg?: Pick<TradingCardGame, 'name' | 'slug'>;
   id: string;
   name: string;
   slug: string;

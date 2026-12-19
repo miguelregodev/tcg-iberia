@@ -14,16 +14,19 @@ export async function POST(request: NextRequest) {
     if (parsed.errors.length) return NextResponse.json({ error: parsed.errors[0] }, { status: 400 });
     const products = await loadPricingProducts(parsed.lines.map((l) => l.productId));
     const pricing = priceB2bOrder(parsed.lines, products, { surchargeRate: surchargeRateFor(customer) });
+    const items = pricing.items.map((item) => ({
+      ...item,
+      stock: getB2bVariant(products.get(item.productId)!, item.variant ?? 'SEALED').stock,
+    }));
     if (pricing.rejections.length) {
-      return NextResponse.json({ error: 'Hay variantes sin precio o sin stock suficiente. Revisa el carrito.', rejections: pricing.rejections }, { status: 409 });
+      // Valid lines are returned alongside the rejections so the cart can flag only the problematic ones.
+      return NextResponse.json({
+        error: 'Hay productos sin precio o sin stock suficiente en el carrito.',
+        rejections: pricing.rejections,
+        items,
+      }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } });
     }
-    return NextResponse.json({
-      pricing,
-      items: pricing.items.map((item) => ({
-        ...item,
-        stock: getB2bVariant(products.get(item.productId)!, item.variant ?? 'SEALED').stock,
-      })),
-    }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ pricing, items }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     return b2bErrorResponse(error, 'validate_cart');
   }

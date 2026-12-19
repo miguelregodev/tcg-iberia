@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { dispatchStockAlertsForProduct } from '@/lib/stock-alerts';
+import { dispatchB2bStockAlerts } from '@/lib/b2b/stock-alerts';
 import { parseStock } from '@/lib/b2b/product-input';
 import { isB2bVariant } from '@/lib/b2b/variants';
 import { getAdminActor } from '@/lib/b2b/admin-auth';
@@ -55,7 +56,9 @@ export async function PATCH(
       return updated;
     });
 
-    // Trigger stock alerts if product transitions from out-of-stock to available
+    if (newStock > 0) await dispatchB2bStockAlerts(product.id);
+
+    // Trigger retail alerts if the sealed product transitions to available.
     if (variant === 'SEALED' && previous.stock === 0 && newStock > 0) {
       try {
         await dispatchStockAlertsForProduct(product.id);

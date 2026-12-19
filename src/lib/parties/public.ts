@@ -31,7 +31,7 @@ export async function getPublicParty(id?: string) {
   const parties = await db.party.findMany({
     where: {
       ...(id ? { id } : {}),
-      product: { visible: true },
+      product: { visible: true, tcg: { active: true } },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     include: {

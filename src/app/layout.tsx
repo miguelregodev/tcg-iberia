@@ -8,15 +8,16 @@ import { B2BSessionProvider } from "@/context/B2BSessionContext";
 import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 
 export const metadata: Metadata = {
-  title: "TCG Iberia - Premium Pokémon Trading Card Store",
-  description: "Authentic, premium Pokémon TCG cards for collectors. Fast EU shipping, collector grade products.",
-  keywords: "Pokémon TCG, trading cards, collectors, premium cards, authenticated",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL?.trim() || 'https://tcgiberia.com'),
+  title: "TCG Iberia - Trading Card Game Store",
+  description: "Cartas coleccionables, sobres y cajas selladas de distintos juegos TCG. Envíos en la UE.",
+  keywords: "TCG, trading cards, collectors, cartas coleccionables",
   icons: {
     icon: "/images/logo.png",
   },
   openGraph: {
-    title: "TCG Iberia - Premium Pokémon Trading Card Store",
-    description: "Authentic, premium Pokémon TCG cards for collectors.",
+    title: "TCG Iberia - Trading Card Game Store",
+    description: "Cartas coleccionables, sobres y cajas selladas de distintos juegos TCG.",
     type: "website",
   },
 };

@@ -163,7 +163,15 @@ model HeroSlide {
   @@index([isActive, sortOrder])
 }
 
-/// Product model represents a TCG/Pokemon card product in the catalog
+model Tcg {
+  id       String    @id @default(cuid())
+  name     String    @db.VarChar(100)
+  slug     String    @unique @db.VarChar(100)
+  active   Boolean   @default(true)
+  products Product[]
+}
+
+/// Product model represents a trading card game product in the catalog
 /// Fields:
 /// - id: Unique identifier (auto-generated CUID)
 /// - name: Product name/title (max 255 chars)
@@ -187,6 +195,8 @@ model HeroSlide {
 /// - slug: UNIQUE to prevent duplicate URLs
 model Product {
   id                   String   @id @default(cuid())
+  tcgId                String   @default("pokemon")
+  tcg                  Tcg      @relation(fields: [tcgId], references: [id], onDelete: Restrict)
   name                 String   @db.VarChar(255)
   slug                 String   @unique @db.VarChar(255)
   description          String   @db.Text
@@ -222,11 +232,14 @@ model Product {
   hitCards             HitCard[]
   favorites            Favorite[]
   stockAlerts          StockAlert[]
+  b2bFavorites         B2bFavorite[]
+  b2bStockAlerts       B2bStockAlert[]
   priceMappings        PriceMapping[]
   priceHistory         PriceHistory[]
   parties              Party[]
 
   @@index([visible])
+  @@index([tcgId, language])
   @@index([slug])
   @@index([language])
   @@index([priority])
@@ -1263,6 +1276,8 @@ model B2bCustomer {
   sessions           B2bSession[]
   activationTokens   B2bActivationToken[]
   passwordResetTokens PasswordResetToken[]
+  favorites          B2bFavorite[]
+  stockAlerts        B2bStockAlert[]
   loginAudits        B2bLoginAudit[]
   orders             B2bOrder[]
   documents          B2bDocument[]
@@ -1350,6 +1365,30 @@ model B2bCampaignDispatch {
   id          String @id
   lockedUntil DateTime
   owner       String?
+}
+
+model B2bFavorite {
+  customerId String
+  productId  String
+  createdAt  DateTime @default(now())
+  customer  B2bCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product   Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, productId])
+  @@index([productId])
+}
+
+model B2bStockAlert {
+  customerId String
+  productId  String
+  status     NotificationStatus @default(PENDING)
+  createdAt  DateTime           @default(now())
+  notifiedAt DateTime?
+  customer   B2bCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, productId])
+  @@index([productId, status])
 }
 
 /// A persistent B2B session token. The raw token lives only in the customer's

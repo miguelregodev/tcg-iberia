@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
     // Full list
     const favorites = await db.favorite.findMany({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, product: { tcg: { active: true } } },
       include: {
         product: {
           select: {

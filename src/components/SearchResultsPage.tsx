@@ -13,13 +13,15 @@ import { CatalogPriceControls } from '@/components/CatalogPriceControls';
 import { useCatalogPriceFilter } from '@/hooks/useCatalogPriceFilter';
 import { useB2BSession } from '@/context/B2BSessionContext';
 import { useB2BPrices } from '@/hooks/useB2BPrices';
+import { catalogHref, type CatalogFilters } from '@/lib/products/catalog-filters';
 
 interface SearchResultsPageProps {
   /** Raw `q` from the URL search params. */
   query: string;
+  filters: CatalogFilters;
 }
 
-export function SearchResultsPage({ query }: SearchResultsPageProps) {
+export function SearchResultsPage({ query, filters }: SearchResultsPageProps) {
   const [products, setProducts] = useState<Product[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -27,9 +29,12 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
 
   const trimmedQuery = useMemo(() => query.trim(), [query]);
   const tokens = useMemo(() => tokenize(trimmedQuery), [trimmedQuery]);
+  const { category, tcg, language } = filters;
+  const scoped = !!(category || tcg || language);
+  const showResults = !!trimmedQuery || scoped;
 
   useEffect(() => {
-    if (tokens.length === 0) {
+    if (tokens.length === 0 && (!scoped || !!trimmedQuery)) {
       setProducts([]);
       setTotal(0);
       setLoading(false);
@@ -44,7 +49,7 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
       try {
         setLoading(true);
         setError(null);
-        const data = await fetchAllSearchProducts(trimmedQuery, controller.signal);
+        const data = await fetchAllSearchProducts(trimmedQuery, controller.signal, { category, tcg, language });
         if (cancelled) return;
         setProducts(data.products);
         setTotal(data.total);
@@ -63,7 +68,7 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [trimmedQuery, tokens.length]);
+  }, [trimmedQuery, tokens.length, scoped, category, tcg, language]);
 
   // Analytics: report once per resolved query/results pair.
   useEffect(() => {
@@ -82,7 +87,7 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
     useCatalogPriceFilter(products, isB2B ? overrides : undefined);
   const { visibleCount, sentinelRef, hasMore, saveSnapshot } = useInfiniteReveal({
     total: visibleProducts.length,
-    snapshotKey: `search:${trimmedQuery}:${priceKey}`,
+    snapshotKey: `${catalogHref('/search', filters)}:${priceKey}`,
   });
 
   return (
@@ -101,11 +106,11 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
             Resultados de búsqueda
           </span>
           <h1 className="font-airstrike text-3xl md:text-5xl lg:text-6xl tracking-wider leading-tight">
-            {trimmedQuery
+            {showResults
               ? <>productos</>
               : 'buscar productos'}
           </h1>
-          {!loading && trimmedQuery && (
+          {!loading && showResults && (
             <p className="mt-2 text-text-secondary text-base md:text-lg">
               {total === 0
                 ? 'No hemos encontrado productos que coincidan con tu búsqueda.'
@@ -117,14 +122,14 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
 
       <section className="bg-dark-bg">
         <div className="container-custom px-4 py-10 md:py-14">
-          {trimmedQuery && <CatalogPriceControls options={priceOptions} onChange={setPriceOptions} priceBounds={priceBounds} resultCount={visibleProducts.length} loading={loading || b2bLoading} />}
+          {showResults && <CatalogPriceControls options={priceOptions} onChange={setPriceOptions} priceBounds={priceBounds} resultCount={visibleProducts.length} loading={loading || b2bLoading} />}
           {error && (
             <div className="bg-danger-bg border border-danger/30 rounded-lg p-4 mb-8 text-danger text-sm">
               {error}
             </div>
           )}
 
-          {!trimmedQuery ? (
+          {!showResults ? (
             <EmptyState
               title="Empieza tu búsqueda"
               message="Escribe el nombre de un producto, una colección o un tipo (booster box, ETB, bundle…)."
@@ -136,7 +141,8 @@ export function SearchResultsPage({ query }: SearchResultsPageProps) {
               title="Sin resultados"
               message={hasPriceFilter
                 ? 'No hay productos en este rango de precios. Ajusta los límites o quita el filtro de precio.'
-                : `No hemos encontrado productos para “${trimmedQuery}”. Prueba con otros términos o revisa la ortografía.`}
+                : trimmedQuery ? `No hemos encontrado productos para “${trimmedQuery}”. Prueba con otros términos o revisa la ortografía.`
+                  : 'No hay productos que coincidan con los filtros seleccionados.'}
             />
           ) : (
             <ProductGridInfinite

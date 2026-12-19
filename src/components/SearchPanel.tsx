@@ -17,6 +17,7 @@ import type { Product } from '@/types';
 import { useProductSearch } from '@/hooks/useProductSearch';
 import { LIVE_SEARCH_LIMIT } from '@/lib/products/search';
 import { trackProductSearch } from '@/lib/analytics/events';
+import { catalogHref, type CatalogFilters } from '@/lib/products/catalog-filters';
 
 /**
  * Imperative handle exposed to the parent so it can focus the input
@@ -30,6 +31,7 @@ export interface SearchPanelHandle {
 interface SearchPanelProps {
   open: boolean;
   onClose: () => void;
+  filters?: CatalogFilters;
 }
 
 function formatPrice(value: number): string {
@@ -116,7 +118,7 @@ const SearchResultRow = function SearchResultRow({
 };
 
 export const SearchPanel = forwardRef<SearchPanelHandle, SearchPanelProps>(
-  function SearchPanel({ open, onClose }, ref) {
+  function SearchPanel({ open, onClose, filters }, ref) {
     const router = useRouter();
     const inputRef = useRef<HTMLInputElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -145,6 +147,7 @@ export const SearchPanel = forwardRef<SearchPanelHandle, SearchPanelProps>(
       query,
       limit: LIVE_SEARCH_LIMIT,
       enabled: open,
+      filters,
     });
 
     // Reset transient UI state every time the panel closes.
@@ -229,8 +232,8 @@ export const SearchPanel = forwardRef<SearchPanelHandle, SearchPanelProps>(
         surface: 'header_search',
       });
       onClose();
-      router.push(`/search?q=${encodeURIComponent(trimmedQuery)}`);
-    }, [trimmedQuery, total, onClose, router]);
+      router.push(catalogHref('/search', { ...filters, q: trimmedQuery }));
+    }, [trimmedQuery, total, onClose, router, filters]);
 
     const handleSelectProduct = useCallback(
       (product: Product) => {

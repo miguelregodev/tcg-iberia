@@ -8,9 +8,11 @@ const mocks = vi.hoisted(() => ({
   stock: vi.fn(),
   updateOrder: vi.fn(),
   createModification: vi.fn(),
+  dispatchStockAlerts: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ db: { $transaction: mocks.transaction } }));
+vi.mock('@/lib/b2b/stock-alerts', () => ({ dispatchB2bStockAlerts: mocks.dispatchStockAlerts }));
 
 import { modifyPaidOrder } from './modify-paid-order';
 
@@ -46,6 +48,7 @@ describe('modifyPaidOrder total validation', () => {
     expect(mocks.stock).not.toHaveBeenCalled();
     expect(mocks.updateOrder).not.toHaveBeenCalled();
     expect(mocks.createModification).not.toHaveBeenCalled();
+    expect(mocks.dispatchStockAlerts).not.toHaveBeenCalled();
   });
 
   it('allows an equal-total swap and records the modification', async () => {
@@ -53,6 +56,7 @@ describe('modifyPaidOrder total validation', () => {
     expect(mocks.stock).toHaveBeenCalledTimes(2);
     expect(mocks.updateOrder).toHaveBeenCalledOnce();
     expect(mocks.createModification).toHaveBeenCalledOnce();
+    expect(mocks.dispatchStockAlerts.mock.calls).toEqual([['old']]);
   });
 
   it('uses the earliest historical total instead of an already modified total', async () => {

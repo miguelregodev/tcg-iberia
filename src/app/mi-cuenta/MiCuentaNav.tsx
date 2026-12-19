@@ -21,6 +21,11 @@ const NAV_ITEMS = [
   { href: '/mi-cuenta/alertas-stock', label: 'Alertas de Stock', icon: '🔔' },
 ];
 
+const B2B_NAV_ITEMS = [
+  { href: '/mi-cuenta/b2b/favoritos', label: 'Favoritos', icon: '❤️' },
+  { href: '/mi-cuenta/b2b/alertas-stock', label: 'Alertas de Stock', icon: '🔔' },
+];
+
 export function MiCuentaNav({ userName, showLoyalty }: Props) {
   const pathname = usePathname();
   const router = useRouter();
@@ -56,31 +61,27 @@ export function MiCuentaNav({ userName, showLoyalty }: Props) {
       </div>
 
       <nav className="p-2">
-        {!isB2B && (
-          <>
-            {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
-                  pathname === item.href
-                    ? 'bg-premium-gold/15 text-premium-gold'
-                    : 'text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold'
-                }`}
-              >
-                <span>{item.icon}</span>
-                {item.label}
-              </Link>
-            ))}
-
-            {showLoyalty && (
-              <Link href="/mi-cuenta/recompensas" className="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold">
-                <span aria-hidden="true">★</span> Recompensas (prueba)
-              </Link>
-            )}
-            <hr className="my-2 border-dark-border" />
-          </>
+        {(isB2B ? B2B_NAV_ITEMS : NAV_ITEMS).map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={pathname === item.href ? 'page' : undefined}
+            className={`flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
+              pathname === item.href
+                ? 'bg-premium-gold/15 text-premium-gold'
+                : 'text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold'
+            }`}
+          >
+            <span aria-hidden="true">{item.icon}</span>
+            {item.label}
+          </Link>
+        ))}
+        {!isB2B && showLoyalty && (
+          <Link href="/mi-cuenta/recompensas" className="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-text-secondary hover:bg-dark-surfaceHover hover:text-premium-gold">
+            <span aria-hidden="true">★</span> Recompensas (prueba)
+          </Link>
         )}
+        <hr className="my-2 border-dark-border" />
 
         <button
           onClick={handleLogout}

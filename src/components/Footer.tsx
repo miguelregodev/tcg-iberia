@@ -5,7 +5,7 @@ export function Footer() {
         <div className="grid md:grid-cols-4 gap-8 mb-8">
           <div>
             <h3 className="font-bold mb-4 text-premium-gold">TCG Iberia</h3>
-            <p className="text-text-secondary text-sm">Productos de Pokémon TCG de alta calidad para coleccionistas y amantes del hobby</p>
+            <p className="text-text-secondary text-sm">Cartas coleccionables, sobres y cajas selladas para amantes de los juegos TCG</p>
           </div>
           
           <div>

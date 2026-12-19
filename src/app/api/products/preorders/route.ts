@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server';
 
 import { db } from '@/lib/db';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 export async function GET() {
   try {
     const products = await db.product.findMany({
       where: {
-        visible: true,
+        ...publicCatalogVisibility,
         releaseDate: {
           gt: new Date(),
         },

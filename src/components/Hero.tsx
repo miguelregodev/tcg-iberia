@@ -14,7 +14,7 @@ export function Hero() {
           TCG Iberia
         </span>
         <h1 className="font-bold text-3xl sm:text-4xl md:text-6xl tracking-tight leading-tight text-text-primary max-w-3xl">
-          Pokémon TCG, de todo el mundo
+          Juegos TCG de todo el mundo
         </h1>
         <p className="mt-3 text-white text-sm md:text-lg max-w-xl">
           Productos japoneses, coreanos e internacionales, seleccionados para coleccionistas.

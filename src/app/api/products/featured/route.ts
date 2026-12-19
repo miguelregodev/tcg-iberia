@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 
 export async function GET() {
   try {
 
     // Build the where clause based on query params
-    const where: any = { visible: true ,
+    const where = { ...publicCatalogVisibility,
       priority: {
         lt: 8,
       },

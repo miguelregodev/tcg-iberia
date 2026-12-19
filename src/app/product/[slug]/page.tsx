@@ -3,8 +3,9 @@ import { Metadata } from 'next';
 import { Navigation } from '@/components/Navigation';
 import { Footer } from '@/components/Footer';
 import { ProductDetailClient } from '@/components/ProductDetailClient';
-import { Breadcrumbs, type BreadcrumbItem } from '@/components/Breadcrumbs';
-import { getCategoryForProductType } from '@/lib/products/categories';
+import { Breadcrumbs } from '@/components/Breadcrumbs';
+import { productCatalogBreadcrumbs } from '@/lib/products/breadcrumbs';
+import { publicCatalogVisibility } from '@/lib/products/catalog';
 import { publicProductWithHitCardsSelect, serializePublicProduct } from '@/lib/products/serialization';
 import { getProductPointsEstimate } from '@/lib/loyalty/product-points';
 import { captureServerError } from '@/lib/observability/sentry';
@@ -17,7 +18,8 @@ export async function generateMetadata({
   const { slug } = await params;
 
   const product = await db.product.findUnique({
-    where: { slug },
+    where: { slug, ...publicCatalogVisibility },
+    select: { name: true, description: true },
   });
 
   if (!product) {
@@ -40,7 +42,7 @@ export default async function ProductDetail({
   const { slug } = await params;
 
   const product = await db.product.findUnique({
-    where: { slug },
+    where: { slug, ...publicCatalogVisibility },
     select: publicProductWithHitCardsSelect,
   });
 
@@ -83,17 +85,10 @@ export default async function ProductDetail({
     captureServerError({ error, module: 'loyalty_product_points_default', productId: serializedProduct.id });
     return null;
   });
-  const category = getCategoryForProductType(serializedProduct.type);
-  const breadcrumbItems: BreadcrumbItem[] = [
-    { label: 'Inicio', href: '/' },
-    ...(category ? [{ label: category.label, href: category.href }] : []),
-    { label: serializedProduct.name },
-  ];
-
   return (
     <>
       <Navigation />
-      <Breadcrumbs items={breadcrumbItems} />
+      <Breadcrumbs items={productCatalogBreadcrumbs(serializedProduct)} />
       <ProductDetailClient product={serializedProduct} loyaltyEstimate={loyaltyEstimate} />
       <Footer />
     </>

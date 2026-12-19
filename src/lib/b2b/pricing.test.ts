@@ -89,9 +89,9 @@ describe('priceB2bOrder', () => {
     );
     expect(result.items).toEqual([]);
     expect(result.rejections).toEqual([
-      { productId: 'hidden', reason: 'unavailable' },
-      { productId: 'noprice', reason: 'no_price' },
-      { productId: 'missing', reason: 'unavailable' },
+      { productId: 'hidden', variant: 'SEALED', reason: 'unavailable' },
+      { productId: 'noprice', variant: 'SEALED', reason: 'no_price' },
+      { productId: 'missing', variant: 'SEALED', reason: 'unavailable' },
     ]);
   });
 });
@@ -189,7 +189,7 @@ describe('priceB2bOrder pre-order lines', () => {
     expect(preorder.items[0]).toMatchObject({ quantity: 5, preorder: true, lineTotal: 500 });
 
     const regular = priceB2bOrder([{ productId: 'p1', quantity: 5, discountPercent: 0 }], products);
-    expect(regular.rejections).toEqual([{ productId: 'p1', reason: 'insufficient_stock' }]);
+    expect(regular.rejections).toEqual([{ productId: 'p1', variant: 'SEALED', reason: 'insufficient_stock', available: 0 }]);
   });
 });
 
