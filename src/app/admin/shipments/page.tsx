@@ -64,6 +64,7 @@ type ShipmentTracking =
       preRegisterLocal: string | null;
       admissionLocal: string | null;
       deliveredLocal: string | null;
+      postalMailboxLocal: string | null;
       milestoneLocal: string | null;
       eligibility: ClaimEligibility;
       businessDaysElapsed: number | null;
@@ -239,6 +240,10 @@ function DateCell({
   const formatted = formatLocal(tracking[field]);
   return formatted ? (
     <span className="whitespace-nowrap font-mono text-text-primary">{formatted}</span>
+  ) : field === 'deliveredLocal' && tracking.postalMailboxLocal ? (
+    <span className="whitespace-nowrap font-mono text-text-primary">
+      Apartado postal · {formatLocal(tracking.postalMailboxLocal)}
+    </span>
   ) : (
     <span className="text-text-muted">{field === 'deliveredLocal' ? 'Sin entregar' : '—'}</span>
   );
@@ -1137,8 +1142,18 @@ export default function AdminShipmentsPage() {
                                     e.stopPropagation();
                                     handleClaim(row.trackingNumber);
                                   }}
-                                  disabled={claimSending !== null || rowTracking.deliveredLocal !== null}
-                                  title={rowTracking.deliveredLocal !== null ? 'El envío ya ha sido entregado' : undefined}
+                                  disabled={
+                                    claimSending !== null ||
+                                    rowTracking.deliveredLocal !== null ||
+                                    rowTracking.postalMailboxLocal !== null
+                                  }
+                                  title={
+                                    rowTracking.deliveredLocal !== null
+                                      ? 'El envío ya ha sido entregado'
+                                      : rowTracking.postalMailboxLocal !== null
+                                        ? 'El envío está disponible en apartado postal'
+                                        : undefined
+                                  }
                                   className={`${BUTTON_CLASS} whitespace-nowrap py-1 text-xs font-semibold`}
                                   aria-label={`Reclamar envío ${row.trackingNumber} a Correos`}
                                 >

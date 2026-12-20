@@ -48,6 +48,8 @@ export type ShipmentTracking =
       admissionLocal: string | null;
       /** Effective delivery (`Entregado`), never a delivery attempt. */
       deliveredLocal: string | null;
+      /** Correos time at which the shipment was made available in a postal mailbox. */
+      postalMailboxLocal: string | null;
       /** 2-business-day claim rule, evaluated at `checkedAt`. */
       eligibility: ClaimEligibility;
       businessDaysElapsed: number | null;
@@ -95,6 +97,7 @@ export function buildShipmentTimeline(events: CorreosTrackingEvent[], checkedAt:
   const admission = chronological.find((p) => p.event.isAdmission) ?? null;
   const preRegister = chronological.find((p) => p.event.isPreRegister) ?? null;
   const delivered = chronological.find((p) => p.event.milestone === 'DELIVERED') ?? null;
+  const postalMailbox = chronological.find((p) => p.event.milestone === 'POSTAL_MAILBOX') ?? null;
 
   const undated = parsed.filter((p) => p.instant === null);
   const analysis = analyzeShipmentEvents(events, checkedAt);
@@ -103,6 +106,7 @@ export function buildShipmentTimeline(events: CorreosTrackingEvent[], checkedAt:
     preRegisterLocal: preRegister?.event.local ?? null,
     admissionLocal: admission?.event.local ?? null,
     deliveredLocal: delivered?.event.local ?? null,
+    postalMailboxLocal: postalMailbox?.event.local ?? null,
     eligibility: analysis.eligibility,
     businessDaysElapsed: analysis.businessDaysElapsed,
     milestoneLocal: analysis.milestone?.local ?? null,

@@ -53,6 +53,7 @@ describe('buildShipmentTimeline', () => {
       ok: true,
       admissionLocal: '2026-12-11T09:07:23',
       deliveredLocal: null,
+      postalMailboxLocal: '2026-12-18T11:42:33',
       eligibility: 'YES',
       businessDaysElapsed: 5,
     });
