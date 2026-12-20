@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { applyManualAdjustment, getLocalAccount, LoyaltyOperationError } from './ledger';
 import { releaseRedemption, reserveRedemption, settleRedemption } from './redemption';
-import { finalizeLoyaltyPurchase } from './purchase';
+import { awardPartyParticipationPoints, finalizeLoyaltyPurchase } from './purchase';
 import { applyLoyaltyBackfillForUser, LoyaltyBackfillAlreadyAppliedError } from './backfill';
 
 const enabled = process.env.LOYALTY_INTEGRATION_TEST === '1';
@@ -213,6 +213,60 @@ describe.skipIf(!enabled)('local loyalty ledger integration', () => {
       throw new Error('Test transaction did not roll back');
     } catch (error) {
       if (error !== rollback) throw error;
+    }
+  });
+
+  it('credits a Party order to the wallet once without increasing tier spend', async () => {
+    const url = new URL(process.env.DATABASE_URL || '');
+    expect(['localhost', '127.0.0.1', '::1', '[::1]']).toContain(url.hostname);
+    vi.stubEnv('LOYALTY_ENABLED', '1');
+    vi.stubEnv('LOYALTY_CHECKOUT_ENABLED', '1');
+    const rollback = new Error('test rollback');
+    try {
+      await db.$transaction(async (tx) => {
+        await tx.loyaltyProgramConfig.update({ where: { id: 'default' }, data: { enabled: true, baseRate: 1 } });
+        const id = randomUUID();
+        const customer = await tx.user.create({ data: { email: `${id}@example.test` } });
+        const product = await tx.product.create({
+          data: { slug: id, name: 'Caja de prueba', description: 'Prueba', price: '51.50' },
+        });
+        const paidAt = new Date('2026-12-01T12:00:00Z');
+        const now = new Date('2026-12-20T12:00:00Z');
+        const order = await tx.order.create({
+          data: {
+            orderNumber: id, userId: customer.id, email: customer.email, fullName: 'Prueba',
+            phone: '123', shippingAddress: 'Prueba', shippingPostalCode: '28001',
+            shippingCity: 'Madrid', shippingLocality: 'Madrid', shippingProvince: 'Madrid',
+            totalAmount: '25.75', paymentAmount: '25.75', paymentStatus: 'PAID', paymentPaidAt: paidAt,
+            shippingMode: 'GROUPED', items: [{ price: 25.75, quantity: 1 }],
+          },
+        });
+        await tx.party.create({
+          data: {
+            productId: product.id, boxPrice: '51.50', packsPerBox: 36, participantCount: 2,
+            packsPerParticipant: 18, participationPrice: '25.75', mode: 'SHARED',
+            status: 'COMPLETED', completedAt: now,
+            participations: { create: {
+              userId: customer.id, orderId: order.id, slotNumber: 1, status: 'PAID', amountPaid: '25.75', paidAt,
+            } },
+          },
+        });
+        await awardPartyParticipationPoints(tx, [order.id], now);
+        await awardPartyParticipationPoints(tx, [order.id], now);
+
+        const account = await getLocalAccount(tx, customer.id, now);
+        expect(account.balance.toString()).toBe('25');
+        expect(account.spending.toString()).toBe('0');
+        expect(account.transactions.map(({ orderId, type }) => ({ orderId, type }))).toEqual([
+          { orderId: order.id, type: 'PURCHASE_REWARD' },
+        ]);
+        throw rollback;
+      }, { timeout: 20_000 });
+      throw new Error('Test transaction did not roll back');
+    } catch (error) {
+      if (error !== rollback) throw error;
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

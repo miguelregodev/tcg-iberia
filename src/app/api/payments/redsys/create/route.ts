@@ -45,6 +45,11 @@ import {
   RedsysMerchantParameters,
 } from '@/lib/payments/redsys/types';
 
+// The order transaction performs many sequential round-trips (loyalty locks, superseding
+// previous attempts, sequence upsert, redemption reservation). Prisma's 5s default expires
+// under pooler latency/lock contention, surfacing "Transaction not found" mid-checkout.
+const CHECKOUT_TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
+
 interface CheckoutItem {
   id: string;
   name: string;
@@ -331,7 +336,7 @@ export async function POST(request: NextRequest) {
         data: { totalAmount: originalTotal.minus(discount) },
         select: { id: true, orderNumber: true, redsysOrderId: true, totalAmount: true, email: true },
       });
-    });
+    }, CHECKOUT_TX_OPTIONS);
 
     const orderNumber = order.orderNumber;
 
@@ -395,9 +400,8 @@ export async function POST(request: NextRequest) {
       userEmail: customerEmail,
     });
 
-    const errorMessage = error instanceof Error ? error.message : 'Payment creation failed';
     return NextResponse.json(
-      { error: errorMessage },
+      { error: 'No se pudo iniciar el pago. Por favor, inténtalo de nuevo en unos segundos.' },
       { status: 500 }
     );
   }

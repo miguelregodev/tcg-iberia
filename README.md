@@ -75,6 +75,15 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### Party loyalty rewards
+
+When staff finalize a Shared Box or Batalla Party, every participant with a
+confirmed, non-refunded spot earns points on the amount they paid. Winning
+does not affect the reward. The calculation uses the customer's current tier,
+but the payment does not count toward tier upgrades. Rewards use the existing
+loyalty checkout settings and program activation; previously finalized Parties
+are not credited retroactively.
+
 ### Favorites and stock alerts
 
 Open **Favoritos** from the admin landing page or navigation. The report lists

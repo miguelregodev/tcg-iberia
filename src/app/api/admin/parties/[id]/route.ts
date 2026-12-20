@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { captureServerError } from '@/lib/observability/sentry';
 import { isAdminAuthenticated } from '@/lib/admin-auth';
 import { dispatchB2bStockAlerts } from '@/lib/b2b/stock-alerts';
+import { awardPartyParticipationPoints } from '@/lib/loyalty/purchase';
 import { getStartPartyError, isValidTikTokLiveUrl } from '@/lib/parties/core';
 import { lockPartyForUpdate, updatePartyCapacityStatus } from '@/lib/parties/db';
 
@@ -175,9 +176,10 @@ export async function POST(
 
         const participants = await tx.partyParticipation.findMany({
           where: { partyId, status: 'PAID', refundStatus: { in: ['NONE', 'REJECTED'] } },
-          select: { id: true, status: true, refundStatus: true, paidAt: true, orderId: true },
+          select: { id: true, paidAt: true, orderId: true },
         });
-        if (participants.length !== party.participantCount || participants.some((p) => !p.orderId || !p.paidAt)) {
+        const orderIds = participants.flatMap(({ orderId, paidAt }) => orderId && paidAt ? [orderId] : []);
+        if (participants.length !== party.participantCount || orderIds.length !== participants.length) {
           throw new Error('PARTY_PARTICIPANTS_INVALID');
         }
         // Compartida has no winner: every participant keeps their own packs.
@@ -185,17 +187,14 @@ export async function POST(
           ? participants.find((p) => p.id === body.winnerParticipationId)
           : null;
         if (isBattle && !winner) throw new Error('PARTY_INVALID_WINNER');
-        const nonWinnerOrderIds = winner
-          ? participants
-              .filter((participant) => participant.id !== winner.id)
-              .map((participant) => participant.orderId as string)
-          : [];
+        const nonWinnerOrderIds = winner ? orderIds.filter((orderId) => orderId !== winner.orderId) : [];
+        const completedAt = new Date();
         const updated = await tx.party.updateMany({
           where: { id: partyId, status: 'IN_PROGRESS' },
           data: {
             status: 'COMPLETED',
             winnerParticipationId: winner?.id ?? null,
-            completedAt: new Date(),
+            completedAt,
           },
         });
         if (updated.count !== 1) throw new Error('PARTY_NOT_IN_PROGRESS');
@@ -212,6 +211,7 @@ export async function POST(
             throw new Error('PARTY_ORDER_STATUS_CONFLICT');
           }
         }
+        await awardPartyParticipationPoints(tx, orderIds, completedAt);
         await tx.partyAuditLog.create({
           data: {
             partyId,

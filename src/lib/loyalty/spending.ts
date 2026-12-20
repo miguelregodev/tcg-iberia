@@ -33,8 +33,8 @@ export function legacyOrderEligibleSpend(items: Prisma.JsonValue, totalAmount: P
 /**
  * Eligible spend for tier evaluation in the rolling window ending at `at`.
  * Includes orders rewarded by the program and paid orders of the same user
- * made before the program existed (no LoyaltyPurchase or reward). Party slots are not
- * product purchases and never count.
+ * made before the program existed (no LoyaltyPurchase or reward). Party rewards
+ * have zero eligible spend, and unrewarded party orders are excluded.
  */
 export async function getQualifyingSpend(
   tx: Tx,
