@@ -7,7 +7,8 @@
  *
  * Claim rule: a shipment is claimable when MORE than `CLAIM_THRESHOLD_BUSINESS_DAYS`
  * weekdays (Mon–Fri) pass between the admission date and the first delivery
- * milestone date. Days are counted by Spanish calendar date, excluding the
+ * milestone date (attempt, mailbox availability, recipient availability or
+ * actual delivery). Days are counted by Spanish calendar date, excluding the
  * admission day and including the milestone day; Saturdays and Sundays never count.
  * E.g. admission Friday → Monday = 1, Tuesday = 2, Wednesday = 3 (claimable).
  */
@@ -28,7 +29,7 @@ export const CLAIM_ELIGIBILITY = {
 
 export type ClaimEligibility = (typeof CLAIM_ELIGIBILITY)[keyof typeof CLAIM_ELIGIBILITY];
 
-export type DeliveryMilestoneType = 'DELIVERY_ATTEMPT' | 'POSTAL_MAILBOX' | 'DELIVERED';
+export type DeliveryMilestoneType = 'DELIVERY_ATTEMPT' | 'POSTAL_MAILBOX' | 'AVAILABLE_FOR_PICKUP' | 'DELIVERED';
 
 /** Shape of a Correos tracking event. Every field may be missing or null. */
 export interface CorreosTrackingEvent {
@@ -88,6 +89,10 @@ const MILESTONE_CRITERIA: ReadonlyArray<{ type: DeliveryMilestoneType; criteria:
       summaryText: 'En apartado postal',
       extendedText: 'Envío a disposición del destinatario en su apartado postal',
     },
+  },
+  {
+    type: 'AVAILABLE_FOR_PICKUP',
+    criteria: { summaryText: 'A disposición del destinatario' },
   },
   {
     type: 'DELIVERED',

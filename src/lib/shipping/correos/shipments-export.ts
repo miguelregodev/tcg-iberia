@@ -20,7 +20,7 @@ export interface ShipmentExportRow {
   preRegisterLocal: string | null;
   /** Spanish wall-clock `YYYY-MM-DDTHH:mm:ss`. */
   admissionLocal: string | null;
-  /** First delivery attempt, postal mailbox or delivery (claim-rule milestone). */
+  /** First qualifying delivery milestone used by the claim rule. */
   milestoneLocal: string | null;
   eligibility: ClaimEligibility;
 }

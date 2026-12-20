@@ -7,12 +7,13 @@
  */
 
 import type { CorreosTrackingEvent } from './delay-analysis';
+import { isValidTrackingNumber, normalizeTrackingNumber } from './tracking-numbers';
 
 export const CORREOS_TRACKING_API_URL =
   'https://api1.correos.es/digital-services/searchengines/api/v1/envios';
 
 export type CorreosTrackingLookup =
-  | { ok: true; shipmentCode: string | null; events: CorreosTrackingEvent[] }
+  | { ok: true; shipmentCode: string | null; events: CorreosTrackingEvent[]; associatedTrackingNumber: string | null }
   | { ok: false; error: string };
 
 export interface CorreosTrackingClientOptions {
@@ -87,7 +88,20 @@ export function parseCorreosTrackingResponse(
     ? shipment.events.map(toTrackingEvent).filter((e): e is CorreosTrackingEvent => e !== null)
     : [];
 
-  return { ok: true, shipmentCode: optionalString(shipment.shipmentCode), events };
+  const shipmentCode = optionalString(shipment.shipmentCode);
+  const currentCode = normalizeTrackingNumber(shipmentCode);
+  let associatedTrackingNumber: string | null = null;
+  if (Array.isArray(shipment.associatedShipments)) {
+    for (const associated of shipment.associatedShipments) {
+      if (!isRecord(associated)) continue;
+      const code = normalizeTrackingNumber(optionalString(associated.shipmentCode));
+      if (code && code !== wanted && code !== currentCode && isValidTrackingNumber(code)) {
+        associatedTrackingNumber = code;
+        break;
+      }
+    }
+  }
+  return { ok: true, shipmentCode, events, associatedTrackingNumber };
 }
 
 function parseRetryAfterMs(header: string | null): number | undefined {

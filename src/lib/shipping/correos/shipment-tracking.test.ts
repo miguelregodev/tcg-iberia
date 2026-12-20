@@ -58,9 +58,89 @@ describe('buildShipmentTimeline', () => {
       businessDaysElapsed: 5,
     });
   });
+
+  it.each([
+    ['15', 2, 'NO'],
+    ['16', 3, 'YES'],
+  ])('counts recipient availability on December %s as a delivery milestone', (day, businessDaysElapsed, eligibility) => {
+    const events = eventsOf(enEntregaFixture).filter((event) => event.summaryText === 'Admitido.');
+    const local = `2026-12-${day}T11:42:33`;
+    const timeline = buildShipmentTimeline([
+      ...events,
+      { summaryText: 'A disposición del destinatario', eventDate: `${day}/12/2026`, eventTime: '11:42:33' },
+    ], checkedAt);
+
+    expect(timeline).toMatchObject({
+      ok: true,
+      deliveredLocal: null,
+      postalMailboxLocal: null,
+      availableForPickupLocal: local,
+      milestoneLocal: local,
+      businessDaysElapsed,
+      eligibility,
+      events: [{ milestone: 'AVAILABLE_FOR_PICKUP', local }, { isAdmission: true }],
+    });
+  });
 });
 
 describe('getCorreosShipmentTracking', () => {
+  const parentCode = 'PKDKMH0200003710112002S';
+  const associatedCode = 'PLDKMH9800000050108140X';
+
+  function trackingResponse(shipment: object) {
+    return new Response(JSON.stringify({ shipment: [shipment] }), { status: 200 });
+  }
+
+  function parentResponse() {
+    return trackingResponse({
+      ...enEntregaFixture.shipment[0],
+      shipmentCode: parentCode,
+      associatedShipments: [
+        { shipmentCode: '!' },
+        { shipmentCode: parentCode },
+        { shipmentCode: ` ${associatedCode.toLowerCase()} ` },
+        { shipmentCode: 'OTHER123' },
+      ],
+    });
+  }
+
+  it('uses the first valid associated timeline under the original tracking number', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(parentResponse())
+      .mockResolvedValueOnce(trackingResponse({
+        ...deliveredFixture.shipment[0],
+        shipmentCode: associatedCode,
+        associatedShipments: [{ shipmentCode: parentCode }],
+      }));
+    const options = { clientOptions: { fetchImpl, sleep: noSleep } };
+
+    const tracking = await getCorreosShipmentTracking([parentCode], options);
+
+    expect(Object.keys(tracking)).toEqual([parentCode]);
+    expect(tracking[parentCode]).toMatchObject({
+      ok: true,
+      associatedTrackingNumber: associatedCode,
+      deliveredLocal: '2026-12-16T15:11:57',
+      eligibility: 'NO',
+    });
+    expect(await getCorreosShipmentTracking([parentCode], options)).toEqual(tracking);
+    expect(fetchImpl.mock.calls.map(([url]) => new URL(url).searchParams.get('text')))
+      .toEqual([parentCode, associatedCode]);
+  });
+
+  it('reports an associated lookup failure instead of displaying the parent timeline', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(parentResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const tracking = await getCorreosShipmentTracking([parentCode], { clientOptions: { fetchImpl } });
+
+    expect(tracking[parentCode]).toMatchObject({
+      ok: false,
+      error: `Associated shipment ${associatedCode}: Shipment not found in Correos.`,
+    });
+  });
+
   it('caches successful lookups and bypasses the cache on refresh', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(deliveredFixture), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

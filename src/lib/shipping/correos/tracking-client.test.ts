@@ -64,6 +64,6 @@ describe('parseCorreosTrackingResponse', () => {
       { shipment: [{ shipmentCode: 'OTHER', events: [{ summaryText: 'x' }] }, { shipmentCode: TRACKING }] },
       TRACKING.toLowerCase()
     );
-    expect(result).toEqual({ ok: true, shipmentCode: TRACKING, events: [] });
+    expect(result).toEqual({ ok: true, shipmentCode: TRACKING, events: [], associatedTrackingNumber: null });
   });
 });

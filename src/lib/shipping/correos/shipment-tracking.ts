@@ -17,14 +17,14 @@ import {
   type DeliveryMilestoneType,
 } from './delay-analysis';
 import { defaultSleep, fetchCorreosTracking, type CorreosTrackingClientOptions } from './tracking-client';
-import { sanitizeTrackingNumbers } from './tracking-numbers';
+import { normalizeTrackingNumber, sanitizeTrackingNumbers } from './tracking-numbers';
 
 const CONCURRENCY = 4;
 const REQUEST_SPACING_MS = 150;
 const LOOKUP_BUDGET_MS = 40_000;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 1_000;
-const CLIENT_OPTIONS: CorreosTrackingClientOptions = { timeoutMs: 8_000, maxAttempts: 2 };
+const CLIENT_OPTIONS = { timeoutMs: 8_000, maxAttempts: 2 } satisfies CorreosTrackingClientOptions;
 
 export interface ShipmentTimelineEvent {
   /** Spanish wall-clock time `YYYY-MM-DDTHH:mm:ss`, or null when unparseable. */
@@ -40,6 +40,8 @@ export interface ShipmentTimelineEvent {
 export type ShipmentTracking =
   | {
       ok: true;
+      /** Associated shipment supplying the timeline, if different from the requested shipment. */
+      associatedTrackingNumber: string | null;
       /**
        * Pre-registration (`Prerregistrado`) time used by the date filters. Null when
        * Correos shows no pre-registration event (no other event is substituted).
@@ -50,10 +52,12 @@ export type ShipmentTracking =
       deliveredLocal: string | null;
       /** Correos time at which the shipment was made available in a postal mailbox. */
       postalMailboxLocal: string | null;
+      /** Time at which Correos made the shipment available to the recipient. */
+      availableForPickupLocal: string | null;
       /** 2-business-day claim rule, evaluated at `checkedAt`. */
       eligibility: ClaimEligibility;
       businessDaysElapsed: number | null;
-      /** First delivery attempt, postal mailbox or delivery used by the claim rule. */
+      /** First qualifying delivery milestone used by the claim rule. */
       milestoneLocal: string | null;
       /** Newest first. */
       events: ShipmentTimelineEvent[];
@@ -73,7 +77,11 @@ export function clearShipmentTrackingCache(): void {
   cache.clear();
 }
 
-export function buildShipmentTimeline(events: CorreosTrackingEvent[], checkedAt: Date): ShipmentTracking {
+export function buildShipmentTimeline(
+  events: CorreosTrackingEvent[],
+  checkedAt: Date,
+  associatedTrackingNumber: string | null = null
+): ShipmentTracking {
   const parsed = events.map((event, index) => {
     const timestamp = parseCorreosTimestamp(event.eventDate, event.eventTime);
     return {
@@ -98,15 +106,18 @@ export function buildShipmentTimeline(events: CorreosTrackingEvent[], checkedAt:
   const preRegister = chronological.find((p) => p.event.isPreRegister) ?? null;
   const delivered = chronological.find((p) => p.event.milestone === 'DELIVERED') ?? null;
   const postalMailbox = chronological.find((p) => p.event.milestone === 'POSTAL_MAILBOX') ?? null;
+  const availableForPickup = chronological.find((p) => p.event.milestone === 'AVAILABLE_FOR_PICKUP') ?? null;
 
   const undated = parsed.filter((p) => p.instant === null);
   const analysis = analyzeShipmentEvents(events, checkedAt);
   return {
     ok: true,
+    associatedTrackingNumber,
     preRegisterLocal: preRegister?.event.local ?? null,
     admissionLocal: admission?.event.local ?? null,
     deliveredLocal: delivered?.event.local ?? null,
     postalMailboxLocal: postalMailbox?.event.local ?? null,
+    availableForPickupLocal: availableForPickup?.event.local ?? null,
     eligibility: analysis.eligibility,
     businessDaysElapsed: analysis.businessDaysElapsed,
     milestoneLocal: analysis.milestone?.local ?? null,
@@ -143,16 +154,36 @@ export async function getCorreosShipmentTracking(
   const deadline = now + (options.budgetMs ?? LOOKUP_BUDGET_MS);
   let next = 0;
 
+  async function loadTimeline(tracking: string): Promise<ShipmentTracking> {
+    const parent = await fetchCorreosTracking(tracking, clientOptions);
+    if (!parent.ok) return { ...parent, checkedAt: new Date().toISOString() };
+
+    const associated = parent.associatedTrackingNumber;
+    if (!associated) return buildShipmentTimeline(parent.events, new Date());
+
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      return { ok: false, error: `Correos lookup time budget exhausted for associated shipment ${associated}. Refresh to retry.`, checkedAt: new Date().toISOString() };
+    }
+    // Follow one association only: linked shipments can point back to the original.
+    const lookup = await fetchCorreosTracking(associated, {
+      ...clientOptions,
+      timeoutMs: Math.min(clientOptions.timeoutMs, remainingMs),
+    });
+    const checkedAt = new Date();
+    if (lookup.ok && normalizeTrackingNumber(lookup.shipmentCode) === associated) {
+      return buildShipmentTimeline(lookup.events, checkedAt, associated);
+    }
+    const detail = lookup.ok ? 'Correos returned a different shipment.' : lookup.error;
+    return { ok: false, error: `Associated shipment ${associated}: ${detail}`, checkedAt: checkedAt.toISOString() };
+  }
+
   const worker = async () => {
     while (next < pending.length && Date.now() < deadline) {
       const tracking = pending[next++];
       let value: ShipmentTracking;
       try {
-        const lookup = await fetchCorreosTracking(tracking, clientOptions);
-        const checkedAt = new Date();
-        value = lookup.ok
-          ? buildShipmentTimeline(lookup.events, checkedAt)
-          : { ok: false, error: lookup.error, checkedAt: checkedAt.toISOString() };
+        value = await loadTimeline(tracking);
       } catch (error) {
         console.error('[correos-shipments] Unexpected lookup failure:', (error as Error)?.message ?? error);
         value = { ok: false, error: 'Unexpected error while processing tracking data.', checkedAt: new Date().toISOString() };

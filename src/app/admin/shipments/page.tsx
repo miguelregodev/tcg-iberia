@@ -12,7 +12,7 @@ import {
   type LocalDateRange,
 } from '@/lib/shipping/correos/date-range';
 
-type MilestoneType = 'DELIVERY_ATTEMPT' | 'POSTAL_MAILBOX' | 'DELIVERED';
+import type { DeliveryMilestoneType } from '@/lib/shipping/correos/delay-analysis';
 
 interface ShipmentOrderReference {
   id: string;
@@ -47,7 +47,7 @@ interface TimelineEvent {
   detail: string | null;
   isAdmission: boolean;
   isPreRegister: boolean;
-  milestone: MilestoneType | null;
+  milestone: DeliveryMilestoneType | null;
 }
 
 type ClaimEligibility =
@@ -61,10 +61,12 @@ type ClaimEligibility =
 type ShipmentTracking =
   | {
       ok: true;
+      associatedTrackingNumber: string | null;
       preRegisterLocal: string | null;
       admissionLocal: string | null;
       deliveredLocal: string | null;
       postalMailboxLocal: string | null;
+      availableForPickupLocal: string | null;
       milestoneLocal: string | null;
       eligibility: ClaimEligibility;
       businessDaysElapsed: number | null;
@@ -191,10 +193,20 @@ function formatDay(value: string): string {
   return `${d}/${m}/${y}`;
 }
 
+const PHASE_BADGE_COLORS = new Map([
+  ['PRE-ADMISIÓN', { background: 'bg-orange-300', badge: 'border-orange-300 text-slate-950', ring: 'ring-orange-300/30' }],
+  ['EN CAMINO', { background: 'bg-yellow-300', badge: 'border-yellow-300 text-slate-950', ring: 'ring-yellow-300/30' }],
+  ['EN ENTREGA', { background: 'bg-green-300', badge: 'border-green-300 text-slate-950', ring: 'ring-green-300/30' }],
+  ['ENTREGADO', { background: 'bg-green-800', badge: 'border-green-700 text-white', ring: 'ring-green-800/30' }],
+]);
+
 function eventTone(event: TimelineEvent): { dot: string; label: string | null } {
   if (event.milestone === 'DELIVERED') return { dot: 'bg-success ring-success/30', label: 'Entregado' };
   if (event.milestone === 'DELIVERY_ATTEMPT') return { dot: 'bg-warning ring-warning/30', label: 'Intento de entrega' };
   if (event.milestone === 'POSTAL_MAILBOX') return { dot: 'bg-warning ring-warning/30', label: 'Apartado postal' };
+  if (event.milestone === 'AVAILABLE_FOR_PICKUP') {
+    return { dot: 'bg-warning ring-warning/30', label: 'A disposición del destinatario' };
+  }
   if (event.isAdmission) return { dot: 'bg-blue-400 ring-blue-400/30', label: 'Admisión' };
   if (event.isPreRegister) return { dot: 'bg-dark-borderStrong ring-dark-border', label: 'Prerregistro' };
   return { dot: 'bg-dark-borderStrong ring-dark-border', label: null };
@@ -243,6 +255,10 @@ function DateCell({
   ) : field === 'deliveredLocal' && tracking.postalMailboxLocal ? (
     <span className="whitespace-nowrap font-mono text-text-primary">
       Apartado postal · {formatLocal(tracking.postalMailboxLocal)}
+    </span>
+  ) : field === 'deliveredLocal' && tracking.availableForPickupLocal ? (
+    <span className="text-text-primary">
+      A disposición del destinatario · <span className="whitespace-nowrap font-mono">{formatLocal(tracking.availableForPickupLocal)}</span>
     </span>
   ) : (
     <span className="text-text-muted">{field === 'deliveredLocal' ? 'Sin entregar' : '—'}</span>
@@ -318,16 +334,23 @@ function TrackingTimeline({
       <ol className="relative ml-2 border-l border-dark-border" aria-label={`Eventos de seguimiento de ${row.trackingNumber}`}>
         {tracking.events.map((event, index) => {
           const tone = eventTone(event);
+          const phaseColors = event.phase ? PHASE_BADGE_COLORS.get(event.phase.normalize('NFC')) : undefined;
           return (
             <li key={`${event.local ?? 'nodate'}-${index}`} className="mb-5 ml-6 last:mb-0">
               <span
-                className={`absolute -left-[7px] mt-1.5 h-3.5 w-3.5 rounded-full ring-4 ${tone.dot}`}
+                className={`absolute -left-[7px] mt-1.5 h-3.5 w-3.5 rounded-full ring-4 ${
+                  phaseColors ? `${phaseColors.background} ${phaseColors.ring}` : tone.dot
+                }`}
                 aria-hidden="true"
               />
               <div className="flex flex-wrap items-center gap-2">
                 <time className="font-mono text-xs text-text-muted">{formatLocal(event.local) ?? 'Fecha desconocida'}</time>
                 {event.phase && (
-                  <span className="rounded-full border border-dark-borderStrong px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                      phaseColors ? `${phaseColors.background} ${phaseColors.badge}` : 'border-dark-borderStrong text-text-secondary'
+                    }`}
+                  >
                     {event.phase}
                   </span>
                 )}
@@ -1049,6 +1072,7 @@ export default function AdminShipmentsPage() {
                     const { trackingNumber, orders } = row;
                     const isOpen = expanded.has(trackingNumber);
                     const rowTracking = tracking[trackingNumber];
+                    const associatedTrackingNumber = rowTracking?.ok ? rowTracking.associatedTrackingNumber : null;
                     const trackingUrl = row.shippingProvider
                       ? getTrackingUrl(row.shippingProvider, trackingNumber)
                       : null;
@@ -1089,6 +1113,18 @@ export default function AdminShipmentsPage() {
                                   </a>
                                 ) : (
                                   <span className="font-mono text-text-primary">{trackingNumber}</span>
+                                )}
+                                {associatedTrackingNumber && (
+                                  <span
+                                    role="img"
+                                    aria-label={`Seguimiento del envío asociado: ${associatedTrackingNumber}`}
+                                    title={`Seguimiento del envío asociado: ${associatedTrackingNumber}`}
+                                    className="ml-1.5 inline-flex cursor-help align-middle text-text-secondary"
+                                  >
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                                      <path strokeLinecap="round" d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m0 14-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0" />
+                                    </svg>
+                                  </span>
                                 )}
                                 {row.shippingProvider && (
                                   <div className="mt-0.5 text-xs text-text-muted">{getProviderLabel(row.shippingProvider)}</div>
@@ -1145,14 +1181,17 @@ export default function AdminShipmentsPage() {
                                   disabled={
                                     claimSending !== null ||
                                     rowTracking.deliveredLocal !== null ||
-                                    rowTracking.postalMailboxLocal !== null
+                                    rowTracking.postalMailboxLocal != null ||
+                                    rowTracking.availableForPickupLocal != null
                                   }
                                   title={
                                     rowTracking.deliveredLocal !== null
                                       ? 'El envío ya ha sido entregado'
-                                      : rowTracking.postalMailboxLocal !== null
+                                      : rowTracking.postalMailboxLocal != null
                                         ? 'El envío está disponible en apartado postal'
-                                        : undefined
+                                        : rowTracking.availableForPickupLocal != null
+                                          ? 'El envío está a disposición del destinatario'
+                                          : undefined
                                   }
                                   className={`${BUTTON_CLASS} whitespace-nowrap py-1 text-xs font-semibold`}
                                   aria-label={`Reclamar envío ${row.trackingNumber} a Correos`}

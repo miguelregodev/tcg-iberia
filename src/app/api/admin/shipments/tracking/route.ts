@@ -10,7 +10,8 @@ export const maxDuration = 60;
 
 /**
  * GET /api/admin/shipments/tracking?tracking=A&tracking=B[&refresh=1]
- * Correos tracking timelines; `refresh=1` bypasses the short-lived cache.
+ * Correos timelines keyed by the requested number, using the associated shipment
+ * when present. `refresh=1` bypasses the short-lived cache.
  */
 export async function GET(request: NextRequest) {
   if (!isAdminAuthenticated(request)) {
