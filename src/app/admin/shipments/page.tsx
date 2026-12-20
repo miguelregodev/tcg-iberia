@@ -14,9 +14,13 @@ import {
 
 type MilestoneType = 'DELIVERY_ATTEMPT' | 'POSTAL_MAILBOX' | 'DELIVERED';
 
-interface ShipmentRow {
+interface ShipmentOrderReference {
   id: string;
   orderNumber: string;
+}
+
+interface ShipmentRow {
+  orders: [ShipmentOrderReference, ...ShipmentOrderReference[]];
   createdAt: string;
   status: string;
   shippingProvider: ShippingProvider | null;
@@ -1015,11 +1019,8 @@ export default function AdminShipmentsPage() {
             <table className="min-w-full text-sm">
               <thead className="bg-dark-bgSecondary text-xs uppercase tracking-wide text-text-muted">
                 <tr>
-                  <th className="w-8 px-4 py-3 text-left font-semibold">
-                    <span className="sr-only">Expandir</span>
-                  </th>
-                  <th className="px-4 py-3 text-left font-semibold">Pedido</th>
                   <th className="px-4 py-3 text-left font-semibold">Nº de seguimiento</th>
+                  <th className="px-4 py-3 text-left font-semibold">Pedido</th>
                   <th className="px-4 py-3 text-left font-semibold">Fecha de admisión</th>
                   <th className="px-4 py-3 text-left font-semibold">Fecha de entrega</th>
                   <th className="px-4 py-3 text-left font-semibold">Reclamación</th>
@@ -1028,75 +1029,97 @@ export default function AdminShipmentsPage() {
               <tbody className="divide-y divide-dark-border">
                 {(loading || resolveProgress) && shipments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-12 text-center text-text-muted">
+                    <td colSpan={5} className="px-4 py-12 text-center text-text-muted">
                       {resolveProgress ? 'Consultando fechas de prerregistro en Correos…' : 'Cargando...'}
                     </td>
                   </tr>
                 ) : shipments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-12 text-center text-text-muted">
+                    <td colSpan={5} className="px-4 py-12 text-center text-text-muted">
                       {dateRange ? 'No hay envíos prerregistrados en esas fechas.' : 'No hay envíos.'}
                     </td>
                   </tr>
                 ) : (
                   shipments.map((row) => {
-                    const isOpen = expanded.has(row.id);
-                    const rowTracking = tracking[normalizeTracking(row.trackingNumber)];
+                    const { trackingNumber, orders } = row;
+                    const isOpen = expanded.has(trackingNumber);
+                    const rowTracking = tracking[trackingNumber];
                     const trackingUrl = row.shippingProvider
-                      ? getTrackingUrl(row.shippingProvider, row.trackingNumber)
+                      ? getTrackingUrl(row.shippingProvider, trackingNumber)
                       : null;
-                    const detailsId = `shipment-details-${row.id}`;
+                    const detailsId = `shipment-details-${encodeURIComponent(trackingNumber)}`;
+                    const [primaryOrder] = orders;
+                    const extraOrderCount = orders.length - 1;
                     return (
-                      <Fragment key={row.id}>
-                        <tr className="cursor-pointer hover:bg-dark-surfaceHover" onClick={() => toggleExpanded(row.id)}>
-                          <td className="px-4 py-3 text-text-muted">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleExpanded(row.id);
-                              }}
-                              aria-expanded={isOpen}
-                              aria-controls={detailsId}
-                              aria-label={`${isOpen ? 'Ocultar' : 'Mostrar'} seguimiento del pedido ${row.orderNumber}`}
-                              className="rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
-                            >
-                              <span className={`inline-block transition-transform ${isOpen ? 'rotate-90' : ''}`} aria-hidden="true">
-                                ▶
-                              </span>
-                            </button>
-                          </td>
+                      <Fragment key={trackingNumber}>
+                        <tr className="cursor-pointer hover:bg-dark-surfaceHover" onClick={() => toggleExpanded(trackingNumber)}>
                           <td className="px-4 py-3">
-                            <Link
-                              href={`/admin/orders/${row.id}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="rounded font-mono font-semibold text-premium-gold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
-                              aria-label={`Ver detalle del pedido ${row.orderNumber}`}
-                            >
-                              {row.orderNumber}
-                            </Link>
-                            <div className="mt-0.5 text-xs text-text-muted">
-                              {orderDateFmt.format(new Date(row.createdAt))}
+                            <div className="flex items-start gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleExpanded(trackingNumber);
+                                }}
+                                aria-expanded={isOpen}
+                                aria-controls={detailsId}
+                                aria-label={`${isOpen ? 'Ocultar' : 'Mostrar'} seguimiento del envío ${trackingNumber}`}
+                                className="rounded text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
+                              >
+                                <span className={`inline-block transition-transform ${isOpen ? 'rotate-90' : ''}`} aria-hidden="true">
+                                  ▶
+                                </span>
+                              </button>
+                              <div>
+                                {trackingUrl ? (
+                                  <a
+                                    href={trackingUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="rounded font-mono text-premium-gold hover:text-premium-gold_dark focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
+                                    aria-label={`Seguimiento ${trackingNumber} en la web del transportista (se abre en una pestaña nueva)`}
+                                  >
+                                    {trackingNumber}
+                                  </a>
+                                ) : (
+                                  <span className="font-mono text-text-primary">{trackingNumber}</span>
+                                )}
+                                {row.shippingProvider && (
+                                  <div className="mt-0.5 text-xs text-text-muted">{getProviderLabel(row.shippingProvider)}</div>
+                                )}
+                              </div>
                             </div>
                           </td>
                           <td className="px-4 py-3">
-                            {trackingUrl ? (
-                              <a
-                                href={trackingUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                            <div className="flex flex-wrap items-start gap-1.5">
+                              <Link
+                                href={`/admin/orders/${primaryOrder.id}`}
                                 onClick={(e) => e.stopPropagation()}
-                                className="rounded font-mono text-premium-gold hover:text-premium-gold_dark focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
-                                aria-label={`Seguimiento ${row.trackingNumber} en la web del transportista (se abre en una pestaña nueva)`}
+                                className="rounded font-mono font-semibold text-premium-gold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
+                                aria-label={`Ver detalle del pedido ${primaryOrder.orderNumber}`}
                               >
-                                {row.trackingNumber}
-                              </a>
-                            ) : (
-                              <span className="font-mono text-text-primary">{row.trackingNumber}</span>
-                            )}
-                            {row.shippingProvider && (
-                              <div className="mt-0.5 text-xs text-text-muted">{getProviderLabel(row.shippingProvider)}</div>
-                            )}
+                                {primaryOrder.orderNumber}
+                              </Link>
+                              {extraOrderCount > 0 && (
+                                <details onClick={(e) => e.stopPropagation()}>
+                                  <summary
+                                    title={orders.map(({ orderNumber }) => orderNumber).join('\n')}
+                                    className="cursor-pointer list-none rounded-full border border-dark-borderStrong px-2 py-0.5 text-xs font-semibold text-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold"
+                                  >
+                                    +{extraOrderCount} más
+                                  </summary>
+                                  <ul aria-label="Pedidos del envío" className="mt-1 space-y-0.5 font-mono text-xs text-text-primary">
+                                    {orders.map(({ id, orderNumber }) => (
+                                      <li key={id}>{orderNumber}</li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-xs text-text-muted">
+                              {orderDateFmt.format(new Date(row.createdAt))}
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             <DateCell row={row} tracking={rowTracking} loading={trackingLoading} field="admissionLocal" />
@@ -1127,7 +1150,7 @@ export default function AdminShipmentsPage() {
                         </tr>
                         {isOpen && (
                           <tr id={detailsId} className="bg-dark-bgSecondary">
-                            <td colSpan={6} className="px-6 py-5">
+                            <td colSpan={5} className="px-6 py-5">
                               <TrackingTimeline row={row} tracking={rowTracking} loading={trackingLoading} />
                             </td>
                           </tr>
