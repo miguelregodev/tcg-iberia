@@ -1352,6 +1352,35 @@ export async function sendShippingNotificationEmail(payload: ShippingNotificatio
   }
 }
 
+// --- Correos delay claim email ---
+
+export const CORREOS_CLAIM_EMAIL = 'mycorreos@correos.com';
+
+export function buildShipmentDelayClaimEmail(trackingNumber: string): { subject: string; text: string } {
+  return {
+    subject: `Retraso en envio ${trackingNumber}`,
+    text: [
+      'Buenos días,',
+      '',
+      `El envío ${trackingNumber} se encuentra fuera del plazo de entrega. Ruego que se proceda a su entrega a la mayor brevedad posible.`,
+      '',
+      'Un saludo.',
+    ].join('\n'),
+  };
+}
+
+/** Unlike the other senders this one throws, so the admin UI can show the failure. */
+export async function sendShipmentDelayClaimEmail(trackingNumber: string): Promise<void> {
+  const transporter = getTransporter();
+  if (!transporter) {
+    throw new Error('El servicio de correo no está configurado (SMTP).');
+  }
+
+  const from = getFromAddress('TCG Iberia <noreply@tcgiberia.com>');
+  const { subject, text } = buildShipmentDelayClaimEmail(trackingNumber);
+  await transporter.sendMail({ from, to: CORREOS_CLAIM_EMAIL, subject, text });
+}
+
 // --- Password reset email ---
 
 export interface PasswordResetEmailPayload {

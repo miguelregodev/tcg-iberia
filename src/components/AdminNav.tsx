@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 
 const NAV_LINKS = [
   { href: '/admin/orders', label: 'Pedidos' },
+  { href: '/admin/shipments', label: 'Envíos' },
   { href: '/admin/revenue', label: 'Ingresos y facturación' },
   { href: '/admin/parties', label: 'Parties' },
   { href: '/admin/lotteries', label: 'Sorteos' },

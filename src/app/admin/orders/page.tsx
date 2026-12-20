@@ -75,6 +75,87 @@ interface OrdersResponse {
   totalPages: number;
 }
 
+interface CorreosDeliveryStatus {
+  punctuality: 'ON_TIME' | 'LATE' | 'ERROR' | null;
+  eligibility: string;
+  admissionLocal: string | null;
+  milestoneLocal: string | null;
+  businessDaysElapsed: number | null;
+}
+
+const PUNCTUALITY_TRACKED_STATUSES: ReadonlySet<OrderStatus> = new Set(['SHIPPED', 'COMPLETED']);
+
+/** Tracking number to check, or null when the order is not a shipped Correos order. */
+function getPunctualityTracking(order: Order): string | null {
+  if (order.shippingProvider !== 'CORREOS' || !PUNCTUALITY_TRACKED_STATUSES.has(order.status)) return null;
+  const tracking = order.trackingNumber?.trim().toUpperCase();
+  return tracking ? tracking : null;
+}
+
+/** `YYYY-MM-DDTHH:mm:ss` (Spanish wall clock) to `DD/MM/YYYY HH:mm`. */
+function formatCorreosLocal(value: string | null): string | null {
+  const m = value?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : null;
+}
+
+function describeDeliveryStatus(status: CorreosDeliveryStatus): string {
+  if (status.punctuality === 'ERROR') return 'No se pudo consultar el seguimiento en Correos';
+  const days = status.businessDaysElapsed ?? '?';
+  const admission = formatCorreosLocal(status.admissionLocal);
+  const milestone = formatCorreosLocal(status.milestoneLocal);
+  const parts =
+    status.punctuality === 'ON_TIME'
+      ? [`Entregado a tiempo (${days} días hábiles)`]
+      : milestone
+        ? [`Entregado con retraso (${days} días hábiles): reclamable`]
+        : [`Sin entrega tras ${days} días hábiles desde la admisión`];
+  if (admission) parts.push(`Admisión: ${admission}`);
+  if (milestone) parts.push(`Entrega/intento: ${milestone}`);
+  return parts.join(' · ');
+}
+
+function DeliveryPunctualityIcon({ status }: { status: CorreosDeliveryStatus | undefined }) {
+  if (!status?.punctuality) return null;
+  const label = describeDeliveryStatus(status);
+  if (status.punctuality === 'ON_TIME') {
+    return (
+      <span role="img" aria-label={label} title={label} className="inline-flex text-success">
+        <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+          <path
+            fillRule="evenodd"
+            d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z"
+            clipRule="evenodd"
+          />
+        </svg>
+      </span>
+    );
+  }
+  if (status.punctuality === 'ERROR') {
+    return (
+      <span role="img" aria-label={label} title={label} className="inline-flex text-danger">
+        <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+          <path
+            fillRule="evenodd"
+            d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z"
+            clipRule="evenodd"
+          />
+        </svg>
+      </span>
+    );
+  }
+  return (
+    <span role="img" aria-label={label} title={label} className="inline-flex text-warning">
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+        <path
+          fillRule="evenodd"
+          d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z"
+          clipRule="evenodd"
+        />
+      </svg>
+    </span>
+  );
+}
+
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100];
 
 const STATUS_STYLES: Record<OrderStatus, { label: string; className: string }> = {
@@ -165,6 +246,7 @@ export default function AdminOrdersPage() {
     shippingProvider: ShippingProvider | '';
     trackingNumber: string;
   }>({ shippingProvider: '', trackingNumber: '' });
+  const [deliveryStatuses, setDeliveryStatuses] = useState<Record<string, CorreosDeliveryStatus>>({});
 
   // Debounce free-text search so we don't hammer the API on every keystroke.
   useEffect(() => {
@@ -205,6 +287,50 @@ export default function AdminOrdersPage() {
       cancelled = true;
     };
   }, [page, pageSize, search, filterStatus, filterPaymentStatus]);
+
+  const punctualityTrackingKey = useMemo(() => {
+    const unique = new Set<string>();
+    for (const order of data?.orders ?? []) {
+      const tracking = getPunctualityTracking(order);
+      if (tracking) unique.add(tracking);
+    }
+    return [...unique].sort().join(',');
+  }, [data]);
+
+  // Loaded after the list so slow Correos lookups never delay rendering the orders.
+  useEffect(() => {
+    if (!punctualityTrackingKey) return;
+    const controller = new AbortController();
+    const trackingNumbers = punctualityTrackingKey.split(',');
+    const params = new URLSearchParams();
+    for (const tracking of trackingNumbers) params.append('tracking', tracking);
+    const markAllAsError = () =>
+      setDeliveryStatuses((prev) => {
+        const next = { ...prev };
+        for (const tracking of trackingNumbers) {
+          next[tracking] = {
+            punctuality: 'ERROR',
+            eligibility: 'ERROR - TRACKING API',
+            admissionLocal: null,
+            milestoneLocal: null,
+            businessDaysElapsed: null,
+          };
+        }
+        return next;
+      });
+    fetch(`/api/admin/orders/correos-delivery-status?${params.toString()}`, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<{ statuses?: Record<string, CorreosDeliveryStatus> }>;
+      })
+      .then((json) => {
+        if (json.statuses) setDeliveryStatuses((prev) => ({ ...prev, ...json.statuses }));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) markAllAsError();
+      });
+    return () => controller.abort();
+  }, [punctualityTrackingKey]);
 
   const toggleExpanded = (id: string) => {
     setExpanded((prev) => {
@@ -624,11 +750,19 @@ export default function AdminOrdersPage() {
                             </td>
                             <td className="px-4 py-3 text-center">
                               <div className="flex flex-col items-center gap-2">
-                                <span
-                                  className={`inline-block px-2.5 py-1 rounded-full border text-xs font-semibold ${statusStyle.className}`}
-                                >
-                                  {statusStyle.label}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`inline-block px-2.5 py-1 rounded-full border text-xs font-semibold ${statusStyle.className}`}
+                                  >
+                                    {statusStyle.label}
+                                  </span>
+                                  {(() => {
+                                    const tracking = getPunctualityTracking(order);
+                                    return tracking ? (
+                                      <DeliveryPunctualityIcon status={deliveryStatuses[tracking]} />
+                                    ) : null;
+                                  })()}
+                                </div>
                                 <select
                                   value={order.status}
                                   disabled={updatingOrderId === order.id}
