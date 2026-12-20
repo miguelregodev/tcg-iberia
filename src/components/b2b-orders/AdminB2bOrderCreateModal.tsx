@@ -751,7 +751,7 @@ export function AdminB2bOrderCreateModal({ notify, onClose, onCreated }: AdminB2
             )}
           </div>
           {preview && preview.items.length > 0 && !previewError && (
-            <B2bOrderLinesTable items={preview.items} totals={preview} />
+            <B2bOrderLinesTable items={preview.items} totals={preview} hideLineVat />
           )}
         </Section>
       </div>

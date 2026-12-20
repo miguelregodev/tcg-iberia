@@ -161,7 +161,7 @@ describe('document payload & PDF', () => {
       [{ custom: true, name: 'Caja personalizada', quantity: 3, unitPriceEur: 12.35 }],
       { strict: true, allowDiscount: true, allowCustom: true }
     );
-    const pricing = priceB2bOrder(parsed.lines, new Map());
+    const pricing = priceB2bOrder(parsed.lines, new Map(), { shippingCostCents: 500 });
     const payload = buildDocumentPayload({
       type, number: type === 'INVOICE' ? 'FAC-123' : 'PRES-123',
       issuedAt: new Date('2026-11-19T17:30:45Z'),
@@ -171,14 +171,18 @@ describe('document payload & PDF', () => {
     expect(payload.items[0]).toMatchObject({
       custom: true, name: 'Caja personalizada', quantity: 3, unitPriceEur: 12.35, lineTotal: 37.05,
     });
-    expect(payload.total).toBe(44.83);
+    expect(payload.total).toBe(50.88);
     const text = await readPdfText(await generateB2bDocumentPdf(payload));
     expect(text).toContain('Caja personalizada');
     expect(text.split('\n')).toContain('3');
     expect(text).toContain('12,35');
     expect(text).toContain('37,05');
-    expect(text).toContain('7,78');
-    expect(text).toContain('44,83');
+    expect(text).toContain('8,83');
+    expect(text).toContain('50,88');
+    const lines = text.split('\n');
+    expect(lines.includes('IVA')).toBe(type === 'INVOICE');
+    expect(lines.includes('21%')).toBe(type === 'INVOICE');
+    expect(text).toMatch(/Gastos de envío[\s\S]*IVA 21%/);
     expect(text).not.toContain('Sellado');
     expect(text).not.toContain('No Shrink');
     expect(mocks.db.product.findMany).not.toHaveBeenCalled();

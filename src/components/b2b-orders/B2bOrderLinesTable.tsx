@@ -16,9 +16,10 @@ interface B2bOrderLinesTableProps {
   items: B2bOrderLineSnapshot[];
   totals: B2bOrderTotals;
   showImages?: boolean;
+  hideLineVat?: boolean;
 }
 
-export function B2bOrderLinesTable({ items, totals, showImages = false }: B2bOrderLinesTableProps) {
+export function B2bOrderLinesTable({ items, totals, showImages = false, hideLineVat = false }: B2bOrderLinesTableProps) {
   const gross = totals.subtotal + totals.discountTotal;
   return (
     <div>
@@ -31,7 +32,7 @@ export function B2bOrderLinesTable({ items, totals, showImages = false }: B2bOrd
               <th scope="col" className="py-2 px-2 text-right">Cant.</th>
               <th scope="col" className="py-2 px-2 text-right whitespace-nowrap">P. unit. (sin IVA)</th>
               <th scope="col" className="py-2 px-2 text-right">Dto.</th>
-              <th scope="col" className="py-2 px-2 text-right">IVA</th>
+              {!hideLineVat && <th scope="col" className="py-2 px-2 text-right">IVA</th>}
               <th scope="col" className="py-2 pl-2 text-right">Importe</th>
             </tr>
           </thead>
@@ -74,7 +75,7 @@ export function B2bOrderLinesTable({ items, totals, showImages = false }: B2bOrd
                 <td className="py-2 px-2 text-right font-mono">
                   {it.discountPercent ? `${it.discountPercent}%` : '—'}
                 </td>
-                <td className="py-2 px-2 text-right font-mono">{pct(it.vatRate ?? totals.vatRate)}</td>
+                {!hideLineVat && <td className="py-2 px-2 text-right font-mono">{pct(it.vatRate ?? totals.vatRate)}</td>}
                 <td className="py-2 pl-2 text-right font-mono font-semibold text-text-primary">
                   {eurFmt.format(it.lineTotal)}
                 </td>

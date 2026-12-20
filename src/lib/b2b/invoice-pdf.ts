@@ -11,7 +11,7 @@
  *   header      logo + seller data (frozen in payload)
  *   heading     document title / number / dates / order ref / fiscal notice
  *   bill-to     customer fiscal data; other documents also show contact and shipping
- *   lines       Ref./Descripción · Cant. · P. unit. · Dto. · IVA · Importe
+ *   lines       Ref./Descripción · Cant. · P. unit. · Dto. · IVA (except quotes) · Importe
  *   totals      gross, discounts, subtotal, shipping, VAT breakdown,
  *               Recargo de Equivalencia (when applicable), total
  *   footer      payment instructions / legal notes per document type
@@ -280,12 +280,13 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
   y = by - 6 * MM;
 
   // ── Lines table ─────────────────────────────────────────────────────────
+  const showLineVat = payload.type !== 'QUOTATION';
   const cols = [
-    { key: 'desc', label: 'Ref. / Descripción', w: 80 * MM, align: 'left' as const },
+    { key: 'desc', label: 'Ref. / Descripción', w: (showLineVat ? 80 : 92) * MM, align: 'left' as const },
     { key: 'qty', label: 'Cant.', w: 14 * MM, align: 'right' as const },
     { key: 'unit', label: 'P. unit.', w: 22 * MM, align: 'right' as const },
     { key: 'dto', label: 'Dto.', w: 14 * MM, align: 'right' as const },
-    { key: 'iva', label: 'IVA', w: 12 * MM, align: 'right' as const },
+    ...(showLineVat ? [{ key: 'iva', label: 'IVA', w: 12 * MM, align: 'right' as const }] : []),
     { key: 'total', label: 'Importe', w: CONTENT_W - 142 * MM, align: 'right' as const },
   ];
   const colX: number[] = [];
@@ -324,8 +325,10 @@ export async function generateB2bDocumentPdf(payload: B2bDocumentPayload): Promi
     text(String(item.quantity), cellX(1), base, { size: 9.5, align: 'right' });
     text(eurFmt.format(item.unitPriceEur), cellX(2), base, { size: 9.5, align: 'right' });
     text(item.discountPercent ? pctFmt(item.discountPercent / 100) : '—', cellX(3), base, { size: 9.5, align: 'right' });
-    text(pctFmt(item.vatRate ?? payload.vatBreakdown[0]?.rate ?? 0.21), cellX(4), base, { size: 9.5, align: 'right' });
-    text(eurFmt.format(item.lineTotal), cellX(5), base, { size: 9.5, bold: true, align: 'right' });
+    if (showLineVat) {
+      text(pctFmt(item.vatRate ?? payload.vatBreakdown[0]?.rate ?? 0.21), cellX(4), base, { size: 9.5, align: 'right' });
+    }
+    text(eurFmt.format(item.lineTotal), cellX(cols.length - 1), base, { size: 9.5, bold: true, align: 'right' });
     hLine(y - rowH);
     y -= rowH;
   }
