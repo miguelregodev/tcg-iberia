@@ -52,6 +52,7 @@ export async function handlePaymentSuccess(context: PaymentSuccessContext) {
   try {
     let alreadyPaid = false;
 
+    // Loyalty settlement holds the order and account locks across multiple database calls.
     const order = await db.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`);
       // Fetch order to check current state
@@ -159,7 +160,7 @@ export async function handlePaymentSuccess(context: PaymentSuccessContext) {
 
       await finalizeLoyaltyPurchase(tx, orderId);
       return updatedOrder;
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
 
     // Duplicate notification: emails/analytics were already sent the first time
     if (alreadyPaid) {

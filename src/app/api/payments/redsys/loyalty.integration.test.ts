@@ -39,6 +39,7 @@ vi.mock('@/lib/payments/shipmentPaymentService', () => ({
 
 import { POST as createPayment } from './create/route';
 import { POST as notification } from './notification/route';
+import { sendOrderEmails } from '@/lib/email';
 import { applyManualAdjustment } from '@/lib/loyalty/ledger';
 
 const enabled = process.env.LOYALTY_INTEGRATION_TEST === '1';
@@ -99,10 +100,15 @@ describe.skipIf(!enabled)('loyalty checkout payment integration', () => {
           where: { id: order.id }, include: { loyaltyReward: true, loyaltyRedemption: true },
         });
         expect(paid.paymentStatus).toBe('PAID');
+        expect(paid.status).toBe('PROCESSING');
         expect(paid.loyaltyRedemption?.status).toBe('SETTLED');
         expect(paid.loyaltyReward?.pointsEarned.toString()).toBe('121');
         expect(await tx.loyaltyTransaction.count({ where: { orderId: order.id } })).toBe(2);
         expect((await tx.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(4);
+        expect(sendOrderEmails).toHaveBeenCalledTimes(1);
+        expect(sendOrderEmails).toHaveBeenCalledWith(expect.objectContaining({
+          orderNumber: order.orderNumber, paymentStatus: 'paid', totalAmount: 120, loyaltyDiscount: 1,
+        }));
         mocks.redsysOrderId = '123456789013';
         const failedRequest = new NextRequest('http://localhost/api/payments/redsys/create', {
           method: 'POST',

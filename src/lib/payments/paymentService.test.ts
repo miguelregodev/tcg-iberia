@@ -51,3 +51,41 @@ describe('payment stock deduction', () => {
     }));
   });
 });
+
+describe('payment confirmation with points', () => {
+  it('can commit a slow redemption and sends confirmation only after commit, once', async () => {
+    const loyaltyOrder = {
+      ...current,
+      totalAmount: 9,
+      loyaltyPurchase: { userId: 'customer', shippingGross: 0 },
+      loyaltyRedemption: { discountGross: 1 },
+    };
+    const paid = { ...loyaltyOrder, paymentStatus: 'PAID' };
+    const payment = { orderId: 'order', orderNumber: 'TCG-1', paymentAmount: 900, paymentCurrency: 'EUR' };
+    mocks.find.mockResolvedValueOnce(loyaltyOrder).mockResolvedValueOnce(paid);
+    mocks.update.mockResolvedValue(paid);
+
+    // Emulate the time Prisma spends in the transaction while settling the redemption.
+    const runTransaction = mocks.transaction.getMockImplementation()!;
+    let elapsed = 0;
+    mocks.finalize.mockImplementation(() => { elapsed = 6_000; });
+    mocks.transaction.mockImplementationOnce(async (fn, options?: { timeout?: number }) => {
+      const order = await runTransaction(fn);
+      expect(mocks.emails).not.toHaveBeenCalled();
+      if (elapsed > (options?.timeout ?? 5_000)) throw new Error('Transaction expired');
+      return order;
+    });
+
+    await expect(handlePaymentSuccess(payment)).resolves.toMatchObject({ paymentStatus: 'PAID' });
+    await handlePaymentSuccess(payment);
+
+    expect(mocks.finalize).toHaveBeenCalledTimes(1);
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.emails).toHaveBeenCalledTimes(1);
+    expect(mocks.emails).toHaveBeenCalledWith(expect.objectContaining({
+      paymentStatus: 'paid',
+      totalAmount: 9,
+      loyaltyDiscount: 1,
+    }));
+  });
+});
