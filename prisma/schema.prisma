@@ -17,6 +17,7 @@ enum Language {
   ENGLISH
   SPANISH
   CHINESE
+  NONE
 }
 
 enum OrderStatus {

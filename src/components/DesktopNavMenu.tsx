@@ -29,6 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'booster-bundles', label: 'Booster Bundles', category: 'booster-bundles' },
   { key: 'etbs', label: 'Elite Trainer Boxes', category: 'etbs' },
   { key: 'accesorios', label: 'Accesorios', href: '/accesorios' },
+  { key: '3d', label: '3D', href: '/3d' },
   { key: 'mystery-packs', label: 'Mystery Packs', category: 'mystery-packs' },
   {
     key: 'singles',

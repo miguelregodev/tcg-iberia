@@ -53,7 +53,7 @@ export function ProductCard({ product, showLanguageFlag = true, showAddToCart = 
               alt={product.name}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform"
             />
-            {showLanguageFlag && (
+            {showLanguageFlag && product.language !== 'NONE' && (
               <div className="absolute top-3 right-3 bg-dark-surface/90 backdrop-blur rounded-lg p-1.5 shadow-elevated border border-dark-border">
                 <img
                   src={flagInfo.path}

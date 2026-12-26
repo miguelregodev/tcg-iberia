@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Product, HitCard, type TradingCardGame } from '@/types';
+import { is3DProductType, THREE_D_PRODUCT_TYPE } from '@/lib/products/categories';
 import { ImageUpload } from './ImageUpload';
 import { HitCardForm } from './HitCardForm';
 
@@ -26,6 +27,7 @@ export const PRODUCT_TYPES = [
   { value: 'Raw', label: 'Raw' },
   { value: 'Single Card', label: 'Carta individual' },
   { value: 'Accesorios', label: 'Accesorios' },
+  { value: THREE_D_PRODUCT_TYPE, label: THREE_D_PRODUCT_TYPE },
 ];
 
 const LANGUAGES = [
@@ -112,11 +114,11 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
     b2bPriceNoShrink: seed?.b2bPriceNoShrink ? String(seed.b2bPriceNoShrink) : '',
     noShrinkStock: String(seed?.noShrinkStock ?? 0),
     notes: seed?.notes || '',
-    type: seed?.type || '',
+    type: is3DProductType(seed?.type) ? THREE_D_PRODUCT_TYPE : seed?.type || '',
     releaseDate: seed?.releaseDate ? seed.releaseDate.slice(0, 10) : '',
     stock: seed?.stock ? String(seed.stock) : '',
     imageUrl: seed?.imageUrl || '',
-    language: seed?.language || 'ENGLISH',
+    language: seed?.language && seed.language !== 'NONE' ? seed.language : 'ENGLISH',
     tcgId: seed?.tcgId ?? '',
     priority: seed?.priority ?? 999,
     visible: seed?.visible ?? true,
@@ -129,6 +131,8 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
   const [error, setError] = useState<string | null>(null);
   const [games, setGames] = useState<TradingCardGame[] | null>(null);
   const [gamesError, setGamesError] = useState(false);
+  const is3D = is3DProductType(formData.type);
+  const language = is3D ? 'NONE' : formData.language;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -245,7 +249,7 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
               ? null
               : parseFloat(String(formData.discountPercentage)),
           liveOpeningPrice:
-            formData.liveOpeningPrice === '' || formData.liveOpeningPrice === null
+            is3D || formData.liveOpeningPrice === '' || formData.liveOpeningPrice === null
               ? null
               : parseFloat(String(formData.liveOpeningPrice)),
           b2bPrice:
@@ -260,7 +264,7 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
           releaseDate: formData.releaseDate || null,
           stock: parseInt(String(formData.stock), 10),
           imageUrl: formData.imageUrl || null,
-          language: formData.language,
+          language,
           tcgId,
           priority: parseInt(String(formData.priority), 10) || 999,
           visible: formData.visible,
@@ -399,16 +403,17 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
                     ))}
                   </select>
                 </Field>
-                <Field label="Idioma" required>
+                <Field label="Idioma" htmlFor="product-language" required>
                   <select
+                    id="product-language"
                     name="language"
-                    value={formData.language}
+                    value={language}
                     onChange={handleChange}
                     required
                     className={inputClass}
-                    disabled={loading}
+                    disabled={loading || is3D}
                   >
-                    {LANGUAGES.map((l) => (
+                    {is3D ? <option value="NONE">NONE</option> : LANGUAGES.map((l) => (
                       <option key={l.value} value={l.value}>
                         {l.label}
                       </option>
@@ -457,24 +462,26 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
                     />
                   </div>
                 </Field>
-                <Field label="Precio Apertura en Directo (€)" hint="Opcional. Se abrirá en directo (TikTok) a un precio más bajo que el Sellado.">
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">
-                      €
-                    </span>
-                    <input
-                      type="number"
-                      name="liveOpeningPrice"
-                      value={formData.liveOpeningPrice}
-                      onChange={handleChange}
-                      step="0.01"
-                      min="0"
-                      placeholder="Opcional"
-                      className={inputClass + ' pl-7'}
-                      disabled={loading}
-                    />
-                  </div>
-                </Field>
+                {!is3D ? (
+                  <Field label="Precio Apertura en Directo (€)" hint="Opcional. Se abrirá en directo (TikTok) a un precio más bajo que el Sellado.">
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">
+                        €
+                      </span>
+                      <input
+                        type="number"
+                        name="liveOpeningPrice"
+                        value={formData.liveOpeningPrice}
+                        onChange={handleChange}
+                        step="0.01"
+                        min="0"
+                        placeholder="Opcional"
+                        className={inputClass + ' pl-7'}
+                        disabled={loading}
+                      />
+                    </div>
+                  </Field>
+                ) : null}
               </div>
 
               <div className="grid md:grid-cols-2 gap-4">
@@ -522,12 +529,14 @@ export function ProductForm({ product, initialData, isDuplicate = false, onSucce
                       <span>Sellado</span>
                       <span className="font-bold">{previewFinalPrice.toFixed(2)}€</span>
                     </div>
-                    <div className="flex items-center justify-between gap-4 text-green-700">
-                      <span>Apertura en directo</span>
-                      <span className={previewLiveFinalPrice !== null ? 'font-bold' : ''}>
-                        {previewLiveFinalPrice !== null ? `${previewLiveFinalPrice.toFixed(2)}€` : 'No configurada'}
-                      </span>
-                    </div>
+                    {!is3D ? (
+                      <div className="flex items-center justify-between gap-4 text-green-700">
+                        <span>Apertura en directo</span>
+                        <span className={previewLiveFinalPrice !== null ? 'font-bold' : ''}>
+                          {previewLiveFinalPrice !== null ? `${previewLiveFinalPrice.toFixed(2)}€` : 'No configurada'}
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 )}
 

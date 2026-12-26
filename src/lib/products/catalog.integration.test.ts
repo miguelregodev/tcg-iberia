@@ -158,6 +158,23 @@ describe.skipIf(!databaseUrl)('Multi-TCG catalogue on isolated PostgreSQL', () =
     expect(await response.json()).toMatchObject({ error: expect.stringContaining('yu-gi-oh') });
   });
 
+  it('persists no language for 3D products on create and update and exposes no facets', async () => {
+    const { POST } = await import('@/app/api/admin/products/route');
+    const { PUT } = await import('@/app/api/admin/products/[id]/route');
+    const { GET: getFacets } = await import('@/app/api/products/facets/route');
+    const input = { name: `${query} 3d`, description: '3D fixture', stock: 1, price: 25, tcgId: 'pokemon', type: '3D' };
+    const created = await POST(request('/api/admin/products', 'POST', { ...input, language: 'SPANISH' }, adminCookie));
+    expect(created.status).toBe(201);
+    const { id, language } = await created.json();
+    productIds.set('3d', id);
+    expect(language).toBe('NONE');
+    const updated = await PUT(request(`/api/admin/products/${id}`, 'PUT', { ...input, language: 'JAPANESE' }, adminCookie),
+      { params: Promise.resolve({ id }) });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ type: '3D', language: 'NONE' });
+    expect(await (await getFacets(request('/api/products/facets?category=3d'))).json()).toEqual([]);
+  });
+
   it('changes an existing product to a new TCG, then hides it on deactivation without removing it', async () => {
     const { POST, PATCH } = await import('@/app/api/admin/tcgs/route');
     const { PUT } = await import('@/app/api/admin/products/[id]/route');

@@ -2,6 +2,7 @@ import type { HitCard as PrismaHitCard, Prisma } from '@prisma/client';
 
 import type { HitCard, Product } from '@/types';
 
+import { is3DProductType } from './categories';
 import { getProductInventoryState } from './state';
 
 export const publicProductSelect = {
@@ -87,6 +88,7 @@ export function serializePublicProduct(
     stock: product.stock,
     releaseDate: product.releaseDate,
   });
+  const is3D = is3DProductType(product.type);
 
   return {
     id: product.id,
@@ -97,7 +99,7 @@ export function serializePublicProduct(
     discountPercentage: product.discountPercentage
       ? Number(product.discountPercentage)
       : null,
-    liveOpeningPrice: product.liveOpeningPrice ? Number(product.liveOpeningPrice) : null,
+    liveOpeningPrice: !is3D && product.liveOpeningPrice ? Number(product.liveOpeningPrice) : null,
     // B2B pricing is intentionally NOT exposed by the public serializer to
     // avoid leaking wholesale rates to anonymous visitors. Consumers that
     // need the wholesale prices should call `/api/b2b/prices?ids=…` from
@@ -109,7 +111,7 @@ export function serializePublicProduct(
     releaseDate: inventoryState.releaseDate,
     stock: product.stock,
     imageUrl: product.imageUrl,
-    language: product.language,
+    language: is3D ? 'NONE' : product.language,
     priority: product.priority,
     visible: product.visible,
     available: inventoryState.canPurchase,

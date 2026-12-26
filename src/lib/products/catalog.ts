@@ -1,8 +1,8 @@
 import { cache } from 'react';
-import type { Language, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getCatalogCategory } from './categories';
-import { CATALOG_LANGUAGES, type CatalogFilters, type CatalogGame } from './catalog-filters';
+import { CATALOG_LANGUAGES, isCatalogLanguage, type CatalogFilters, type CatalogGame } from './catalog-filters';
 import { tokenize } from './search';
 
 export const publicCatalogVisibility = { visible: true, tcg: { active: true } } satisfies Prisma.ProductWhereInput;
@@ -14,7 +14,7 @@ export function catalogClassification({ category, tcg, language, q }: CatalogFil
   const rule = getCatalogCategory(category);
   const tokens = q ? tokenize(q) : [];
   return {
-    ...(rule && { type: { contains: rule.match, mode: 'insensitive' } }),
+    ...(rule && { type: { [rule.exact ? 'equals' : 'contains']: rule.match, mode: 'insensitive' } }),
     ...(tcg && { tcg: { slug: tcg } }),
     ...(language && { language }),
     ...(tokens.length > 0 && {
@@ -60,7 +60,7 @@ export async function getCatalogFacets(
   const languagesByGame = new Map<string, CatalogGame['languages']>();
   for (const { tcgId, language } of pairs) {
     const languages = languagesByGame.get(tcgId) ?? [];
-    languages.push(language);
+    if (isCatalogLanguage(language)) languages.push(language);
     languagesByGame.set(tcgId, languages);
   }
   return games.flatMap(({ id, slug, name }) => {
@@ -69,4 +69,4 @@ export async function getCatalogFacets(
   });
 }
 
-const LANGUAGE_ORDER = Object.keys(CATALOG_LANGUAGES) as Language[];
+const LANGUAGE_ORDER = Object.keys(CATALOG_LANGUAGES).filter(isCatalogLanguage);

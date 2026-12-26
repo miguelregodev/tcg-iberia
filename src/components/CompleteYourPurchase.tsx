@@ -75,14 +75,16 @@ function SuggestionCard({ product }: { product: Product }) {
           ) : (
             <div className="w-full h-full bg-dark-surfaceHover" />
           )}
-          <div className="absolute top-3 left-3 bg-dark-surface/90 backdrop-blur rounded-lg p-1.5 shadow-elevated border border-dark-border">
-            <img
-              src={flagInfo.path}
-              alt={flagInfo.name}
-              title={flagInfo.name}
-              className="w-6 h-4 object-cover rounded"
-            />
-          </div>
+          {product.language !== 'NONE' ? (
+            <div className="absolute top-3 left-3 bg-dark-surface/90 backdrop-blur rounded-lg p-1.5 shadow-elevated border border-dark-border">
+              <img
+                src={flagInfo.path}
+                alt={flagInfo.name}
+                title={flagInfo.name}
+                className="w-6 h-4 object-cover rounded"
+              />
+            </div>
+          ) : null}
           {product.discountPercentage ? (
             <div className="absolute top-3 right-3 bg-premium-gold text-dark-bg px-2.5 py-1 rounded-full font-bold text-xs shadow-md">
               -{Math.round(Number(product.discountPercentage))}%

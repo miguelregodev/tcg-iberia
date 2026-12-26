@@ -196,16 +196,18 @@ export function B2BProductDetailClient({ product }: Props) {
                   className="object-contain p-8"
                 />
                 {/* Language flag */}
-                <div className="absolute top-4 left-4 bg-dark-surface/90 backdrop-blur rounded-lg p-2 shadow-elevated border border-dark-border">
-                  <Image
-                    src={flagInfo.path}
-                    alt={flagInfo.name}
-                    title={flagInfo.name}
-                    width={32}
-                    height={20}
-                    className="w-8 h-5 object-cover rounded"
-                  />
-                </div>
+                {product.language !== 'NONE' ? (
+                  <div className="absolute top-4 left-4 bg-dark-surface/90 backdrop-blur rounded-lg p-2 shadow-elevated border border-dark-border">
+                    <Image
+                      src={flagInfo.path}
+                      alt={flagInfo.name}
+                      title={flagInfo.name}
+                      width={32}
+                      height={20}
+                      className="w-8 h-5 object-cover rounded"
+                    />
+                  </div>
+                ) : null}
                 {/* B2B badge */}
                 <div className="absolute top-4 right-4">
                   <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-premium-gold text-dark-bg shadow-elevated">

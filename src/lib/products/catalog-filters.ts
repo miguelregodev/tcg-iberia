@@ -1,7 +1,9 @@
 import type { Language } from '@prisma/client';
 import { getCatalogCategory } from './categories';
 
-export const CATALOG_LANGUAGES: Record<Language, string> = {
+export type CatalogLanguage = Exclude<Language, 'NONE'>;
+
+export const CATALOG_LANGUAGES: Record<CatalogLanguage, string> = {
   ENGLISH: 'Inglés',
   JAPANESE: 'Japonés',
   KOREAN: 'Coreano',
@@ -9,7 +11,7 @@ export const CATALOG_LANGUAGES: Record<Language, string> = {
   CHINESE: 'Chino',
 };
 
-export const CATALOG_LANGUAGE_FLAGS: Record<Language, string> = {
+export const CATALOG_LANGUAGE_FLAGS: Record<CatalogLanguage, string> = {
   ENGLISH: '/images/united-kingdom.png',
   JAPANESE: '/images/japan.png',
   KOREAN: '/images/south-korea.png',
@@ -20,14 +22,14 @@ export const CATALOG_LANGUAGE_FLAGS: Record<Language, string> = {
 export interface CatalogFilters {
   category?: string;
   tcg?: string;
-  language?: Language;
+  language?: CatalogLanguage;
   q?: string;
 }
 
 export interface CatalogGame {
   slug: string;
   name: string;
-  languages: Language[];
+  languages: CatalogLanguage[];
 }
 
 export const TCG_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -37,12 +39,16 @@ export function canonicalTcgSlug(slug: string): string {
   return slug === 'yugi-oh' ? 'yu-gi-oh' : slug;
 }
 
+export function isCatalogLanguage(language: unknown): language is CatalogLanguage {
+  return typeof language === 'string' && Object.prototype.hasOwnProperty.call(CATALOG_LANGUAGES, language);
+}
+
 export function parseCatalogFilters(params: CatalogSearchParams): CatalogFilters | null {
   const { category, tcg, language, q } = params;
   if (
     (category !== undefined && (typeof category !== 'string' || !getCatalogCategory(category))) ||
     (tcg !== undefined && (typeof tcg !== 'string' || tcg.length > 100 || !TCG_SLUG_PATTERN.test(tcg))) ||
-    (language !== undefined && (typeof language !== 'string' || !Object.prototype.hasOwnProperty.call(CATALOG_LANGUAGES, language))) ||
+    (language !== undefined && !isCatalogLanguage(language)) ||
     (q !== undefined && typeof q !== 'string')
   ) return null;
 
@@ -52,13 +58,13 @@ export function parseCatalogFilters(params: CatalogSearchParams): CatalogFilters
   return {
     category,
     tcg: tcg === undefined ? undefined : canonicalTcgSlug(tcg),
-    language: language as Language | undefined,
+    language,
     q: q?.trim().slice(0, 100),
   };
 }
 
 /** URL path segment for each language, e.g. `/booster-boxes/pokemon/japanese`. */
-export const CATALOG_LANGUAGE_SLUGS: Record<Language, string> = {
+export const CATALOG_LANGUAGE_SLUGS: Record<CatalogLanguage, string> = {
   ENGLISH: 'english',
   JAPANESE: 'japanese',
   KOREAN: 'korean',
@@ -66,8 +72,8 @@ export const CATALOG_LANGUAGE_SLUGS: Record<Language, string> = {
   CHINESE: 'chinese',
 };
 
-export function languageFromSlug(slug: string): Language | undefined {
-  return (Object.keys(CATALOG_LANGUAGE_SLUGS) as Language[]).find((language) => CATALOG_LANGUAGE_SLUGS[language] === slug);
+export function languageFromSlug(slug: string): CatalogLanguage | undefined {
+  return Object.keys(CATALOG_LANGUAGE_SLUGS).filter(isCatalogLanguage).find((language) => CATALOG_LANGUAGE_SLUGS[language] === slug);
 }
 
 /**

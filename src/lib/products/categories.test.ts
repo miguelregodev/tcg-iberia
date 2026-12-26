@@ -31,6 +31,11 @@ describe('getCategoryForProductType', () => {
     expect(getCategoryForProductType('Accesorios')?.href).toBe('/accesorios');
   });
 
+  it('links only the exact 3D type to the flat 3D catalog, ignoring case', () => {
+    expect(getCategoryForProductType('3d')).toEqual({ label: '3D', href: '/3d' });
+    expect(getCategoryForProductType('3D Stand')).toBeNull();
+  });
+
   it('returns null for unknown or missing types', () => {
     expect(getCategoryForProductType('Single Card')).toBeNull();
     expect(getCategoryForProductType(null)).toBeNull();

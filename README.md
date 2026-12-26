@@ -75,6 +75,15 @@ overwriting chunks and causing `ChunkLoadError`. Production builds still use
 
 ## Admin Panel
 
+### Redsys payments with loyalty points
+
+Points are reserved when checkout starts, so a lower available balance is not
+proof of payment. The verified Redsys notification confirms the order and
+settles the points in one transaction. Order confirmation emails are attempted
+after that transaction commits. For a charged order still pending, verify the
+operation in Redsys and check Sentry for `redsys_notification_payment_success`
+before asking the customer to retry or changing the order status.
+
 ### Party loyalty rewards
 
 When staff finalize a Shared Box or Batalla Party, every participant with a
@@ -240,9 +249,10 @@ Navigate to http://localhost:3000/admin and log in with your `ADMIN_PASSWORD`.
 
 ### Admin Features
 - Add/Edit/Delete products
+- Select `3D` when creating, editing, or duplicating a product to set its language to `NONE` automatically. The `/3d` storefront catalog has no language filters, and B2C detail pages show only the Sellado price with no format selector.
 - Image upload to S3
 - Manage stock and pricing
-- Discount previews show final Sellado and Apertura en directo prices; the optional live-opening variant is marked "No configurada" when no price is set.
+- Discount previews show the final Sellado price and, for non-3D products, the optional Apertura en directo price ("No configurada" when not set).
 - The admin product list shows discounted prices and crossed-out original prices in both Sellado and Apertura en directo columns.
 - Toggle product visibility
 - Auto-generated product slugs

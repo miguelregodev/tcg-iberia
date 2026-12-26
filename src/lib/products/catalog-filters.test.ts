@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { catalogClassification } from './catalog';
 import { catalogHref, parseCatalogFilters, parseCatalogSegments } from './catalog-filters';
 
 describe('parseCatalogFilters', () => {
@@ -14,6 +15,22 @@ describe('parseCatalogFilters', () => {
       .toEqual({ category: 'accesorios', q: 'sleeves' });
     expect(parseCatalogFilters({ category: 'booster-boxes', tcg: 'pokemon', language: 'JAPANESE' }))
       .toMatchObject({ tcg: 'pokemon', language: 'JAPANESE' });
+  });
+
+  it('queries a flat 3D catalog by exact type, without game or language filters', () => {
+    const filters = parseCatalogFilters({ category: '3d', tcg: 'pokemon', language: 'JAPANESE' });
+    expect(filters).toEqual({ category: '3d' });
+    expect(catalogClassification(filters!)).toEqual({
+      type: { equals: '3d', mode: 'insensitive' },
+    });
+    expect(catalogClassification({ category: 'booster-bundles' })).toEqual({
+      type: { contains: 'bundle', mode: 'insensitive' },
+    });
+  });
+
+  it('does not expose the no-language product value as a catalog facet', () => {
+    expect(parseCatalogFilters({ language: 'NONE' })).toBeNull();
+    expect(parseCatalogSegments(['pokemon', 'none'])).toBeNull();
   });
 });
 

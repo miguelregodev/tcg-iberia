@@ -11,6 +11,7 @@ import { auditInventoryAdjustment } from '@/lib/b2b/inventory';
 import { getAdminActor } from '@/lib/b2b/admin-auth';
 import { B2bServiceError, b2bErrorResponse } from '@/lib/b2b/errors';
 import { requireAssignableTcg } from '@/lib/products/admin-tcg';
+import { is3DProductType } from '@/lib/products/categories';
 
 function isAuthenticated(request: NextRequest): boolean {
   const cookie = request.cookies.get('tcg_admin_auth');
@@ -28,6 +29,7 @@ export async function PUT(
 
   try {
     const body = await request.json();
+    const is3D = is3DProductType(body.type);
     const previous = await db.product.findUnique({
       where: { id },
       select: { id: true, stock: true, noShrinkStock: true, tcgId: true },
@@ -53,7 +55,7 @@ export async function PUT(
         description: body.description,
         price: parseFloat(body.price),
         discountPercentage: body.discountPercentage ? parseFloat(body.discountPercentage) : null,
-        liveOpeningPrice: body.liveOpeningPrice ? parseFloat(body.liveOpeningPrice) : null,
+        liveOpeningPrice: !is3D && body.liveOpeningPrice ? parseFloat(body.liveOpeningPrice) : null,
         b2bPrice:
           body.b2bPrice === undefined
             ? undefined
@@ -67,7 +69,7 @@ export async function PUT(
         releaseDate: body.releaseDate ? new Date(body.releaseDate) : null,
         stock: nextStock,
         imageUrl: body.imageUrl,
-        language: body.language || 'ENGLISH',
+        language: is3D ? 'NONE' : body.language || 'ENGLISH',
         priority: body.priority !== undefined ? parseInt(body.priority) : undefined,
         visible: body.visible,
         weightGrams: body.weightGrams ? parseInt(body.weightGrams) : null,

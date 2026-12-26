@@ -1,3 +1,5 @@
+import type { Language } from '@prisma/client';
+
 export type CalendarProduct = {
   id: string;
   name: string;
@@ -6,7 +8,7 @@ export type CalendarProduct = {
   discountPercentage: number | null;
   imageUrl: string | null;
   releaseDate: string; // ISO string
-  language: 'JAPANESE' | 'KOREAN' | 'ENGLISH' | 'SPANISH' | 'CHINESE';
+  language: Language;
 };
 
 export type CalendarDayData = {

@@ -46,16 +46,18 @@ export function ProductCardB2B({ product, b2bPrice, isPurchasable }: Props) {
               className="object-cover group-hover:scale-105 transition-transform"
             />
             {/* Language flag */}
-            <div className="absolute top-3 right-3 bg-dark-surface/90 backdrop-blur rounded-lg p-1.5 shadow-elevated border border-dark-border">
-              <Image
-                src={flagInfo.path}
-                alt={flagInfo.name}
-                title={flagInfo.name}
-                width={24}
-                height={16}
-                className="w-6 h-4 object-cover rounded"
-              />
-            </div>
+            {product.language !== 'NONE' ? (
+              <div className="absolute top-3 right-3 bg-dark-surface/90 backdrop-blur rounded-lg p-1.5 shadow-elevated border border-dark-border">
+                <Image
+                  src={flagInfo.path}
+                  alt={flagInfo.name}
+                  title={flagInfo.name}
+                  width={24}
+                  height={16}
+                  className="w-6 h-4 object-cover rounded"
+                />
+              </div>
+            ) : null}
             {/* B2B badge */}
             <div className="absolute top-3 left-3">
               <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wide bg-premium-gold text-dark-bg shadow-sm">

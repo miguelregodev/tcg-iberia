@@ -1,3 +1,4 @@
+import type { Language } from '@prisma/client';
 import type { ProductInventoryStatus } from '@/lib/products/state';
 
 export type B2bProductVariant = 'SEALED' | 'NO_SHRINK';
@@ -86,7 +87,7 @@ export type Product = {
   releaseDate: string | null;
   stock: number;
   imageUrl: string | null;
-  language: 'JAPANESE' | 'KOREAN' | 'ENGLISH' | 'SPANISH' | 'CHINESE';
+  language: Language;
   priority: number;
   visible: boolean;
   available: boolean;

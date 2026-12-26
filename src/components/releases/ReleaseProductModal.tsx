@@ -131,17 +131,19 @@ export function ReleaseProductModal({ product, onClose }: Props) {
                 {releaseFormatted}
               </dd>
             </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-sm text-text-secondary">Idioma</dt>
-              <dd className="flex items-center gap-1.5">
-                <img
-                  src={flagSrc}
-                  alt={languageLabel}
-                  className="w-5 h-3.5 object-cover rounded-sm"
-                />
-                <span className="text-sm font-medium text-text-primary">{languageLabel}</span>
-              </dd>
-            </div>
+            {product.language !== 'NONE' ? (
+              <div className="flex items-center justify-between">
+                <dt className="text-sm text-text-secondary">Idioma</dt>
+                <dd className="flex items-center gap-1.5">
+                  <img
+                    src={flagSrc}
+                    alt={languageLabel}
+                    className="w-5 h-3.5 object-cover rounded-sm"
+                  />
+                  <span className="text-sm font-medium text-text-primary">{languageLabel}</span>
+                </dd>
+              </div>
+            ) : null}
           </dl>
 
           <div className="flex gap-3">

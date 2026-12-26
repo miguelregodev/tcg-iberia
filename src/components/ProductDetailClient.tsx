@@ -37,19 +37,18 @@ function getLanguageFlag(language: string): { path: string; name: string } {
 export function ProductDetailClient({ product, loyaltyEstimate = null }: ProductDetailClientProps) {
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
-  const [variant, setVariant] = useState<'sealed' | 'live'>(
-    product.liveOpeningPrice != null ? 'live' : 'sealed'
-  );
+  const [selectedVariant, setVariant] = useState<'sealed' | 'live'>('live');
   const { addToCart, items } = useCart();
   const { isB2B } = useB2BSession();
   const flagInfo = getLanguageFlag(product.language);
   // Accesorios aren't region/language-specific, so the flag badge doesn't apply.
-  const showLanguageFlag = !product.type?.toLowerCase().includes('accesorio');
+  const showLanguageFlag = product.language !== 'NONE' && !product.type?.toLowerCase().includes('accesorio');
   const releaseDate = formatReleaseDate(product.releaseDate);
   const estimatedDeliveryRange = getEstimatedDeliveryRange();
   
 
   const hasLiveOpening = product.liveOpeningPrice != null;
+  const variant = hasLiveOpening ? selectedVariant : 'sealed';
 
   // Build the effective product object for the current variant.
   // The live-opening variant gets a virtual ID (suffix) so it lives as a
@@ -358,7 +357,7 @@ export function ProductDetailClient({ product, loyaltyEstimate = null }: Product
 
             <LoyaltyPointsBadge
               productId={product.id}
-              variant={hasLiveOpening ? variant : 'sealed'}
+              variant={variant}
               defaultEstimate={loyaltyEstimate}
             />
 

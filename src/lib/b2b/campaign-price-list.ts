@@ -21,7 +21,7 @@ export async function buildCampaignPriceList(products: PriceListProduct[], now =
   ];
   for (const product of products) {
     const languages: Record<string, string> = { JAPANESE: 'Japanese', KOREAN: 'Korean', ENGLISH: 'English', SPANISH: 'Spanish', CHINESE: 'Chinese' };
-    const language = product.type?.toLowerCase().includes('accesori') || !product.language ? 'N/A' : languages[product.language] ?? product.language;
+    const language = product.type?.toLowerCase().includes('accesori') || !product.language || product.language === 'NONE' ? 'N/A' : languages[product.language] ?? product.language;
     for (const [variant, raw] of [['Sealed', product.b2bPrice], ['No Shrink', product.b2bPriceNoShrink]] as const) {
       if (raw == null) continue;
       const price = Number(raw.toString());

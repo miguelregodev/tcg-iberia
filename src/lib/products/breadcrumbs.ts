@@ -13,7 +13,9 @@ export function productCatalogBreadcrumbs(product: Product, wholesale = false) {
     ...(category ? [{ label: category.label, href: catalogHref(path, scope) }] : []),
     ...(product.tcg && productTypeHasGame(product.type) ? [
       { label: product.tcg.name, href: catalogHref(path, { ...scope, tcg }) },
-      { label: CATALOG_LANGUAGES[product.language], href: catalogHref(path, { ...scope, tcg, language: product.language }) },
+      ...(product.language !== 'NONE' ? [
+        { label: CATALOG_LANGUAGES[product.language], href: catalogHref(path, { ...scope, tcg, language: product.language }) },
+      ] : []),
     ] : []),
     { label: product.name },
   ];

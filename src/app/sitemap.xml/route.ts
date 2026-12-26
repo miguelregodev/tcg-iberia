@@ -25,9 +25,11 @@ export async function GET() {
       const tcg = slugs.get(tcgId);
       if (!tcg || !type?.toLowerCase().includes(match)) continue;
       if (facetsInStockOnly && !((_max.stock ?? 0) > 0)) continue;
-      paths.add(catalogHref(href, { language }));
       paths.add(catalogHref(href, { tcg }));
-      paths.add(catalogHref(href, { tcg, language }));
+      if (language !== 'NONE') {
+        paths.add(catalogHref(href, { language }));
+        paths.add(catalogHref(href, { tcg, language }));
+      }
     }
   }
   const entries = [

@@ -34,7 +34,10 @@ describe('serializePublicProduct', () => {
     expect(serialized.releaseDate).toBe('2099-08-15T00:00:00.000Z');
   });
 
-  it('keeps normal in-stock products available', () => {
+  it.each([
+    { type: 'Booster Box', expectedLivePrice: 8, expectedLanguage: 'ENGLISH' },
+    { type: '3D', expectedLivePrice: null, expectedLanguage: 'NONE' },
+  ])('keeps $type available and exposes its supported formats', ({ type, expectedLivePrice, expectedLanguage }) => {
     const serialized = serializePublicProduct({
       id: 'prod_2',
       name: 'Producto normal',
@@ -42,9 +45,9 @@ describe('serializePublicProduct', () => {
       description: 'Producto normal',
       price: { toString: () => '10.00' } as never,
       discountPercentage: null,
-      liveOpeningPrice: null,
+      liveOpeningPrice: { toString: () => '8.00' },
       notes: null,
-      type: 'Booster Box',
+      type,
       releaseDate: null,
       stock: 9,
       imageUrl: null,
@@ -62,5 +65,8 @@ describe('serializePublicProduct', () => {
     expect(serialized.isPreorder).toBe(false);
     expect(serialized.inventoryStatus).toBe('available');
     expect(serialized.available).toBe(true);
+    expect(serialized.price).toBe(10);
+    expect(serialized.liveOpeningPrice).toBe(expectedLivePrice);
+    expect(serialized.language).toBe(expectedLanguage);
   });
 });

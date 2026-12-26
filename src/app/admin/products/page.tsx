@@ -408,11 +408,13 @@ export default function AdminProducts() {
                           </td>
                           <td className="px-4 py-3 text-center">
                             <div className="inline-flex items-center gap-1.5">
-                              <img
-                                src={LANGUAGE_FLAGS[product.language]}
-                                alt={LANGUAGE_LABELS[product.language]}
-                                className="w-5 h-3 object-cover rounded-sm"
-                              />
+                              {product.language !== 'NONE' ? (
+                                <img
+                                  src={LANGUAGE_FLAGS[product.language]}
+                                  alt={LANGUAGE_LABELS[product.language]}
+                                  className="w-5 h-3 object-cover rounded-sm"
+                                />
+                              ) : null}
                               <span className="text-xs text-text-secondary">
                                 {LANGUAGE_LABELS[product.language] ??
                                   product.language}
