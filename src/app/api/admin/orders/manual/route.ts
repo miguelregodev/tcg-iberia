@@ -8,6 +8,17 @@ import { isPreorderProduct } from '@/lib/products/state';
 
 class OrderInputError extends Error {}
 
+type RetailVariant = 'SEALED' | 'LIVE_OPENING';
+
+function isRetailVariant(value: unknown): value is RetailVariant {
+  return value === 'SEALED' || value === 'LIVE_OPENING';
+}
+
+// Live-opening cart/order lines carry a `_live` suffix; both variants share the base product's stock.
+function cartLineId(productId: string, variant: RetailVariant): string {
+  return variant === 'LIVE_OPENING' ? `${productId}_live` : productId;
+}
+
 function readText(value: unknown, maxLength: number): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
     throw new OrderInputError('Completa todos los datos de contacto y envío.');
@@ -45,18 +56,18 @@ export async function POST(request: NextRequest) {
     const items = input.items.map((item: unknown) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) throw new OrderInputError('Producto inválido.');
       const line = item as Record<string, unknown>;
-      if (line.variant !== undefined && line.variant !== 'SEALED') {
-        throw new OrderInputError('Variante no disponible en pedidos B2C.');
-      }
+      const variant = line.variant ?? 'SEALED';
+      if (!isRetailVariant(variant)) throw new OrderInputError('Variante no válida.');
       if (typeof line.productId !== 'string' || !line.productId || line.productId.length > 255 ||
+          line.productId.endsWith('_live') ||
           typeof line.quantity !== 'number' || !Number.isSafeInteger(line.quantity) ||
           line.quantity < 1 || line.quantity > 10000) {
         throw new OrderInputError('Producto o cantidad inválidos.');
       }
-      return { productId: line.productId, quantity: line.quantity };
-    }).sort((a, b) => a.productId.localeCompare(b.productId));
-    if (new Set(items.map((item) => item.productId)).size !== items.length) {
-      throw new OrderInputError('Un producto no puede aparecer más de una vez.');
+      return { productId: line.productId, variant, quantity: line.quantity };
+    }).sort((a, b) => cartLineId(a.productId, a.variant).localeCompare(cartLineId(b.productId, b.variant)));
+    if (new Set(items.map((item) => cartLineId(item.productId, item.variant))).size !== items.length) {
+      throw new OrderInputError('Un producto no puede aparecer más de una vez con la misma variante.');
     }
 
     const order = await db.$transaction(async (tx) => {
@@ -64,22 +75,27 @@ export async function POST(request: NextRequest) {
       if (!customer) throw new OrderInputError('Cliente no encontrado.');
       const products = await tx.product.findMany({
         where: { id: { in: items.map((item) => item.productId) } },
-        select: { id: true, name: true, price: true, discountPercentage: true, imageUrl: true, releaseDate: true },
+        select: {
+          id: true, name: true, price: true, liveOpeningPrice: true, discountPercentage: true,
+          imageUrl: true, releaseDate: true,
+        },
       });
       const snapshots = [];
       for (const item of items) {
         const product = products.find((candidate) => candidate.id === item.productId);
         if (!product) throw new OrderInputError('Uno de los productos ya no existe.');
+        const basePrice = item.variant === 'LIVE_OPENING' ? product.liveOpeningPrice : product.price;
+        if (basePrice == null) throw new OrderInputError(`${product.name} no tiene precio de apertura en directo.`);
         const updated = await tx.product.updateMany({
           where: { id: product.id, stock: { gte: item.quantity } },
           data: { stock: { decrement: item.quantity } },
         });
         if (updated.count !== 1) throw new OrderInputError(`Stock insuficiente: ${product.name}.`);
         snapshots.push({
-          id: product.id,
+          id: cartLineId(product.id, item.variant),
           name: product.name,
           quantity: item.quantity,
-          price: Number(product.price),
+          price: Number(basePrice),
           discountPercentage: product.discountPercentage === null ? null : Number(product.discountPercentage),
           imageUrl: product.imageUrl,
           releaseDate: product.releaseDate?.toISOString() ?? null,

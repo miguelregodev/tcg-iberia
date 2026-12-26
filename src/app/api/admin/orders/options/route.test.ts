@@ -48,8 +48,8 @@ describe('manual order searches', () => {
   });
 
   it('serializes product prices for the selection UI', async () => {
-    mocks.products.mockResolvedValue([{ id: 'product', name: 'Cards', price: '12.50', discountPercentage: '10', stock: 2 }]);
+    mocks.products.mockResolvedValue([{ id: 'product', name: 'Cards', price: '12.50', liveOpeningPrice: '14.00', discountPercentage: '10', stock: 2 }]);
     const response = await GET(request('type=products&search=Cards'));
-    expect(await response.json()).toEqual([{ id: 'product', name: 'Cards', price: 12.5, discountPercentage: 10, stock: 2 }]);
+    expect(await response.json()).toEqual([{ id: 'product', name: 'Cards', price: 12.5, liveOpeningPrice: 14, discountPercentage: 10, stock: 2 }]);
   });
 });

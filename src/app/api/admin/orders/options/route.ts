@@ -32,11 +32,12 @@ export async function GET(request: NextRequest) {
       where: { name: { contains: search, mode: 'insensitive' } },
       orderBy: { name: 'asc' },
       take: 20,
-      select: { id: true, name: true, price: true, discountPercentage: true, stock: true },
+      select: { id: true, name: true, price: true, liveOpeningPrice: true, discountPercentage: true, stock: true },
     });
     return NextResponse.json(products.map((product) => ({
       ...product,
       price: Number(product.price),
+      liveOpeningPrice: product.liveOpeningPrice === null ? null : Number(product.liveOpeningPrice),
       discountPercentage: product.discountPercentage === null ? null : Number(product.discountPercentage),
     })));
   } catch (error) {

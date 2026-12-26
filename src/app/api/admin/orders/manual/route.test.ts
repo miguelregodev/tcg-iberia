@@ -69,6 +69,27 @@ describe('manual retail orders', () => {
     expect(data.paymentPaidAt).toEqual(paid ? data.stockReservedAt : null);
   });
 
+  it('prices apertura en directo lines with the live price under the _live id, deducting base stock', async () => {
+    mocks.products.mockResolvedValue([{ id: 'product', name: 'Cards', price: 10, liveOpeningPrice: 14, discountPercentage: null, imageUrl: null, releaseDate: null }]);
+    const response = await POST(request({ ...body, items: [{ productId: 'product', variant: 'LIVE_OPENING', quantity: 1 }] }));
+    expect(response.status).toBe(201);
+    expect(mocks.stock).toHaveBeenCalledWith({
+      where: { id: 'product', stock: { gte: 1 } }, data: { stock: { decrement: 1 } },
+    });
+    expect(mocks.create.mock.calls[0][0].data.items).toEqual([expect.objectContaining({ id: 'product_live', price: 14, quantity: 1 })]);
+  });
+
+  it('rejects apertura en directo for products without a live price, unknown variants, and _live ids', async () => {
+    for (const invalid of [
+      { ...body, items: [{ productId: 'product', variant: 'LIVE_OPENING', quantity: 1 }] },
+      { ...body, items: [{ productId: 'product', variant: 'NO_SHRINK', quantity: 1 }] },
+      { ...body, items: [{ productId: 'product_live', quantity: 1 }] },
+    ]) {
+      expect((await POST(request(invalid))).status).toBe(400);
+    }
+    expect(mocks.stock).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid quantities, duplicate lines, and invalid shipping', async () => {
     for (const invalid of [
       { ...body, items: [{ productId: 'product', quantity: 0 }] },

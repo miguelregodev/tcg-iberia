@@ -23,9 +23,13 @@ interface Product {
   id: string;
   name: string;
   price: number;
+  liveOpeningPrice: number | null;
   discountPercentage: number | null;
   stock: number;
 }
+
+type RetailVariant = 'SEALED' | 'LIVE_OPENING';
+interface OrderLine { product: Product; variant: RetailVariant; quantity: number }
 
 interface Details {
   fullName: string;
@@ -53,6 +57,22 @@ const fields: Array<{ key: keyof Details; label: string; maxLength: number }> = 
 const inputClass = 'w-full rounded-lg border border-dark-border bg-dark-surface px-3 py-2 text-text-primary focus:outline-none focus:ring-2 focus:ring-premium-gold';
 const buttonClass = 'rounded-lg border border-dark-border px-3 py-2 text-text-primary focus:outline-none focus:ring-2 focus:ring-premium-gold';
 const currency = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+const variantLabel: Record<RetailVariant, string> = { SEALED: 'Sellado', LIVE_OPENING: 'Apertura en directo' };
+
+function variantPrice(product: Product, variant: RetailVariant): number {
+  return variant === 'LIVE_OPENING' ? product.liveOpeningPrice ?? 0 : product.price;
+}
+
+// Sellado is preferred when both variants are free; null when every variant is already in the order.
+function variantTaken(product: Product, lines: OrderLine[], variant: RetailVariant): boolean {
+  return lines.some((line) => line.product.id === product.id && line.variant === variant);
+}
+
+function freeVariant(product: Product, lines: OrderLine[]): RetailVariant | null {
+  if (!variantTaken(product, lines, 'SEALED')) return 'SEALED';
+  if (product.liveOpeningPrice !== null && !variantTaken(product, lines, 'LIVE_OPENING')) return 'LIVE_OPENING';
+  return null;
+}
 
 function useSearch<T>(type: 'customers' | 'products', search: string) {
   const [results, setResults] = useState<T[]>([]);
@@ -92,13 +112,15 @@ export default function NewOrderPage() {
   const products = useSearch<Product>('products', productSearch);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [details, setDetails] = useState<Details>(emptyDetails);
-  const [items, setItems] = useState<Array<{ product: Product; quantity: number }>>([]);
+  const [items, setItems] = useState<OrderLine[]>([]);
   const [paid, setPaid] = useState(false);
   const [freeShipping, setFreeShipping] = useState(true);
   const [shippingCost, setShippingCost] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const subtotal = calculateSubtotal(items.map(({ product, quantity }) => ({ ...product, quantity })));
+  const subtotal = calculateSubtotal(items.map(({ product, variant, quantity }) => ({
+    ...product, price: variantPrice(product, variant), quantity,
+  })));
   const shipping = freeShipping ? 0 : Number(shippingCost);
 
   function selectCustomer(selected: Customer) {
@@ -134,7 +156,7 @@ export default function NewOrderPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: customer.id, ...details, paid, shippingCost: shipping,
-          items: items.map(({ product, quantity }) => ({ productId: product.id, quantity })),
+          items: items.map(({ product, variant, quantity }) => ({ productId: product.id, variant, quantity })),
         }),
       });
       const result = await response.json();
@@ -197,26 +219,38 @@ export default function NewOrderPage() {
                   value: product.id,
                   label: product.name,
                   data: product,
-                  disabled: product.stock < 1 || items.some((item) => item.product.id === product.id),
+                  disabled: product.stock < 1 || freeVariant(product, items) === null,
                 }))}
                 loading={products.loading}
                 emptyMessage={products.error || 'No se encontraron productos.'}
                 maxLength={100}
                 onQueryChange={setProductSearch}
-                onSelect={({ data }) => setItems((current) => [...current, { product: data, quantity: 1 }])}
+                onSelect={({ data }) => setItems((current) => {
+                  const variant = freeVariant(data, current);
+                  return variant ? [...current, { product: data, variant, quantity: 1 }] : current;
+                })}
                 renderOption={({ data }) => (
                   <>{data.name} — {currency.format(data.price * (1 - (data.discountPercentage ?? 0) / 100))} — Stock: {data.stock}</>
                 )}
               />
               {products.error && <p role="alert" className="text-danger">{products.error}</p>}
-              {items.map(({ product, quantity }) => (
-                <div key={product.id} className="flex flex-wrap items-center gap-3">
-                  <span className="flex-1">{product.name} — {currency.format(product.price * (1 - (product.discountPercentage ?? 0) / 100))} / ud.</span>
-                  <label htmlFor={`quantity-${product.id}`}>Cantidad</label>
-                  <input id={`quantity-${product.id}`} type="number" min="1" max={product.stock} required value={quantity} onChange={(event) => setItems(items.map((item) => item.product.id === product.id ? { ...item, quantity: Number(event.target.value) } : item))} className={`${inputClass} max-w-24`} />
-                  <button type="button" className={buttonClass} onClick={() => setItems(items.filter((item) => item.product.id !== product.id))}>Quitar</button>
-                </div>
-              ))}
+              {items.map(({ product, variant, quantity }) => {
+                const lineId = `${product.id}-${variant}`;
+                const unitPrice = variantPrice(product, variant);
+                return (
+                  <div key={lineId} className="flex flex-wrap items-center gap-3">
+                    <span className="flex-1">{product.name} — {currency.format(unitPrice * (1 - (product.discountPercentage ?? 0) / 100))} / ud.</span>
+                    <label htmlFor={`variant-${lineId}`}>Variante</label>
+                    <select id={`variant-${lineId}`} value={variant} onChange={(event) => setItems(items.map((item) => item.product.id === product.id && item.variant === variant ? { ...item, variant: event.target.value as RetailVariant } : item))} className={`${inputClass} max-w-56`}>
+                      <option value="SEALED" disabled={variant !== 'SEALED' && variantTaken(product, items, 'SEALED')}>{variantLabel.SEALED}</option>
+                      <option value="LIVE_OPENING" disabled={product.liveOpeningPrice === null || (variant !== 'LIVE_OPENING' && variantTaken(product, items, 'LIVE_OPENING'))}>{variantLabel.LIVE_OPENING}</option>
+                    </select>
+                    <label htmlFor={`quantity-${lineId}`}>Cantidad</label>
+                    <input id={`quantity-${lineId}`} type="number" min="1" max={product.stock} required value={quantity} onChange={(event) => setItems(items.map((item) => item.product.id === product.id && item.variant === variant ? { ...item, quantity: Number(event.target.value) } : item))} className={`${inputClass} max-w-24`} />
+                    <button type="button" className={buttonClass} onClick={() => setItems(items.filter((item) => !(item.product.id === product.id && item.variant === variant)))}>Quitar</button>
+                  </div>
+                );
+              })}
             </section>
 
             <section className="space-y-3">
