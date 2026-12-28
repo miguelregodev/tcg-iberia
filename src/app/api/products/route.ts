@@ -4,6 +4,7 @@ import { captureServerError } from '@/lib/observability/sentry';
 import { publicProductSelect, serializePublicProduct } from '@/lib/products/serialization';
 import { catalogWhere, publicCatalogVisibility } from '@/lib/products/catalog';
 import { parseCatalogFilters } from '@/lib/products/catalog-filters';
+import { withUnavailableProductsLast } from '@/lib/products/catalog-order';
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     const publicProducts = products.map(serializePublicProduct);
 
-    return NextResponse.json(publicProducts);
+    return NextResponse.json(withUnavailableProductsLast(publicProducts));
   } catch (error) {
     console.error('GET /api/products error', error);
     captureServerError({

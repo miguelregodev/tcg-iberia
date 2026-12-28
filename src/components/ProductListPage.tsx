@@ -12,6 +12,7 @@ import { CatalogPriceControls } from '@/components/CatalogPriceControls';
 import { useCatalogPriceFilter } from '@/hooks/useCatalogPriceFilter';
 import { lowestB2bPrice, type B2bVariantProduct } from '@/lib/b2b/variants';
 import { CATALOG_LANGUAGES, catalogHref, type CatalogFilters, type CatalogGame } from '@/lib/products/catalog-filters';
+import { withUnavailableProductsLast } from '@/lib/products/catalog-order';
 import { CatalogDimensionLinks } from './CatalogDimensionLinks';
 
 interface ProductListPageProps {
@@ -64,8 +65,12 @@ export function ProductListPage({
   ), [products, b2bOverrides]);
   const inStockCount = availableProducts.length;
   const stockFilteredProducts = inStockOnly ? availableProducts : products;
-  const { visibleProducts, priceOptions, setPriceOptions, hasPriceFilter, priceKey, priceBounds } =
+  const { visibleProducts: priceFilteredProducts, priceOptions, setPriceOptions, hasPriceFilter, priceKey, priceBounds } =
     useCatalogPriceFilter(stockFilteredProducts, b2bOverrides);
+  const visibleProducts = useMemo(
+    () => b2bOverrides || inStockOnly ? priceFilteredProducts : withUnavailableProductsLast(priceFilteredProducts),
+    [b2bOverrides, inStockOnly, priceFilteredProducts],
+  );
 
   useEffect(() => {
     trackCollectionViewed({

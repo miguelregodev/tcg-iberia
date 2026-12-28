@@ -7,6 +7,7 @@ A production-ready, premium ecommerce landing page for Pokémon TCG collectors. 
 ✨ **Public Website**
 - Premium dark luxury design
 - Dynamic product catalog
+- Retail category catalogs list purchasable products first in configured priority order (lower numbers first), followed by sold-out products. Price sorting applies within each group.
 - Category, search, and B2B catalogs support a two-handle price slider and ascending/descending price sorting, with separate and combined reset actions. The slider starts at the lowest and highest catalog prices; filtering applies when a handle is released (or after keyboard adjustment), without an Apply button. Prices match the cards (discounted lowest public variant, or sealed wholesale price excluding taxes for B2B); resetting sorting restores the original catalog/relevance order.
 - Product detail pages
 - The shopping-cart header includes "Vaciar carrito" to remove all items and persist the empty cart.
