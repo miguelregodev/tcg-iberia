@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AdminNav } from '@/components/AdminNav';
@@ -30,6 +30,7 @@ interface Product {
 
 type RetailVariant = 'SEALED' | 'LIVE_OPENING';
 interface OrderLine { product: Product; variant: RetailVariant; quantity: number }
+interface CustomLine { key: number; name: string; price: string; quantity: number }
 
 interface Details {
   fullName: string;
@@ -74,6 +75,12 @@ function freeVariant(product: Product, lines: OrderLine[]): RetailVariant | null
   return null;
 }
 
+function isValidAmount(value: string): boolean {
+  const amount = Number(value);
+  return value.trim() !== '' && Number.isFinite(amount) && amount >= 0 && amount <= 9999999 &&
+    Math.abs(Math.round(amount * 100) - amount * 100) < 1e-6;
+}
+
 function useSearch<T>(type: 'customers' | 'products', search: string) {
   const [results, setResults] = useState<T[]>([]);
   const [error, setError] = useState('');
@@ -113,15 +120,23 @@ export default function NewOrderPage() {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [details, setDetails] = useState<Details>(emptyDetails);
   const [items, setItems] = useState<OrderLine[]>([]);
+  const [customItems, setCustomItems] = useState<CustomLine[]>([]);
+  const nextCustomKey = useRef(0);
   const [paid, setPaid] = useState(false);
+  const [groupedShipping, setGroupedShipping] = useState(false);
   const [freeShipping, setFreeShipping] = useState(true);
   const [shippingCost, setShippingCost] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const subtotal = calculateSubtotal(items.map(({ product, variant, quantity }) => ({
-    ...product, price: variantPrice(product, variant), quantity,
-  })));
-  const shipping = freeShipping ? 0 : Number(shippingCost);
+  const subtotal = calculateSubtotal([
+    ...items.map(({ product, variant, quantity }) => ({ ...product, price: variantPrice(product, variant), quantity })),
+    ...customItems.map(({ price, quantity }) => ({ price: Number(price) || 0, quantity })),
+  ]);
+  const shipping = groupedShipping || freeShipping ? 0 : Number(shippingCost);
+
+  function updateCustomItem(key: number, changes: Partial<CustomLine>) {
+    setCustomItems((current) => current.map((item) => item.key === key ? { ...item, ...changes } : item));
+  }
 
   function selectCustomer(selected: Customer) {
     setCustomer(selected);
@@ -136,15 +151,19 @@ export default function NewOrderPage() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!customer || items.length === 0) {
+    if (!customer || items.length + customItems.length === 0) {
       setError('Selecciona un cliente y al menos un producto.');
       return;
     }
-    if (items.some(({ quantity }) => !Number.isSafeInteger(quantity) || quantity < 1)) {
+    if ([...items, ...customItems].some(({ quantity }) => !Number.isSafeInteger(quantity) || quantity < 1)) {
       setError('Introduce cantidades válidas.');
       return;
     }
-    if (!freeShipping && (shippingCost === '' || !Number.isFinite(shipping) || shipping < 0)) {
+    if (customItems.some(({ name, price }) => !name.trim() || !isValidAmount(price))) {
+      setError('Introduce nombre y precio válidos para los productos personalizados.');
+      return;
+    }
+    if (!groupedShipping && !freeShipping && !isValidAmount(shippingCost)) {
       setError('Introduce un coste de envío válido.');
       return;
     }
@@ -155,8 +174,11 @@ export default function NewOrderPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: customer.id, ...details, paid, shippingCost: shipping,
-          items: items.map(({ product, variant, quantity }) => ({ productId: product.id, variant, quantity })),
+          userId: customer.id, ...details, paid, groupedShipping, shippingCost: shipping,
+          items: [
+            ...items.map(({ product, variant, quantity }) => ({ productId: product.id, variant, quantity })),
+            ...customItems.map(({ name, price, quantity }) => ({ custom: true, name: name.trim(), price: Number(price), quantity })),
+          ],
         }),
       });
       const result = await response.json();
@@ -251,14 +273,45 @@ export default function NewOrderPage() {
                   </div>
                 );
               })}
+              {customItems.map(({ key, name, price, quantity }) => (
+                <fieldset key={key} className="flex flex-wrap items-end gap-3 rounded-lg border border-dark-border p-3">
+                  <legend className="px-1 text-sm text-text-secondary">Producto personalizado (no descuenta stock)</legend>
+                  <div className="flex-1 min-w-48">
+                    <label htmlFor={`custom-name-${key}`} className="block text-text-secondary mb-1">Nombre</label>
+                    <input id={`custom-name-${key}`} required maxLength={255} value={name} onChange={(event) => updateCustomItem(key, { name: event.target.value })} className={inputClass} />
+                  </div>
+                  <div>
+                    <label htmlFor={`custom-price-${key}`} className="block text-text-secondary mb-1">Precio / ud. (€)</label>
+                    <input id={`custom-price-${key}`} type="number" min="0" max="9999999" step="0.01" required value={price} onChange={(event) => updateCustomItem(key, { price: event.target.value })} className={`${inputClass} max-w-36`} />
+                  </div>
+                  <div>
+                    <label htmlFor={`custom-quantity-${key}`} className="block text-text-secondary mb-1">Cantidad</label>
+                    <input id={`custom-quantity-${key}`} type="number" min="1" max="10000" required value={quantity} onChange={(event) => updateCustomItem(key, { quantity: Number(event.target.value) })} className={`${inputClass} max-w-24`} />
+                  </div>
+                  <button type="button" className={buttonClass} onClick={() => setCustomItems((current) => current.filter((item) => item.key !== key))}>Quitar</button>
+                </fieldset>
+              ))}
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => {
+                  nextCustomKey.current += 1;
+                  setCustomItems((current) => [...current, { key: nextCustomKey.current, name: '', price: '', quantity: 1 }]);
+                }}
+              >
+                + Añadir producto personalizado
+              </button>
             </section>
 
             <section className="space-y-3">
               <h2 className="text-xl font-semibold">Pago y envío</h2>
               <label className="flex items-center gap-2"><input type="checkbox" checked={paid} onChange={(event) => setPaid(event.target.checked)} /> Pedido pagado</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={freeShipping} onChange={(event) => setFreeShipping(event.target.checked)} /> Envío gratis</label>
-              {!freeShipping && <div><label htmlFor="shippingCost" className="block text-text-secondary mb-1">Coste de envío (€)</label><input id="shippingCost" type="number" min="0" max="9999999" step="0.01" required value={shippingCost} onChange={(event) => setShippingCost(event.target.value)} className={`${inputClass} max-w-48`} /></div>}
+              <label className="flex items-center gap-2"><input type="checkbox" checked={groupedShipping} onChange={(event) => setGroupedShipping(event.target.checked)} /> Envío agrupado</label>
+              {groupedShipping && <p className="text-sm text-text-secondary">El envío no se cobra ahora: el cliente lo solicitará y pagará desde Mi cuenta → Pedidos, junto con otros pedidos agrupados. Solo los pedidos pagados pueden incluirse en una solicitud de envío.</p>}
+              {!groupedShipping && <label className="flex items-center gap-2"><input type="checkbox" checked={freeShipping} onChange={(event) => setFreeShipping(event.target.checked)} /> Envío gratis</label>}
+              {!groupedShipping && !freeShipping && <div><label htmlFor="shippingCost" className="block text-text-secondary mb-1">Coste de envío (€)</label><input id="shippingCost" type="number" min="0" max="9999999" step="0.01" required value={shippingCost} onChange={(event) => setShippingCost(event.target.value)} className={`${inputClass} max-w-48`} /></div>}
               <p>Productos: {currency.format(subtotal)}</p>
+              {groupedShipping && <p>Envío: pendiente de solicitar</p>}
               <p>Total: {currency.format(subtotal + (Number.isFinite(shipping) ? shipping : 0))}</p>
             </section>
             {error && <p role="alert" className="text-danger">{error}</p>}

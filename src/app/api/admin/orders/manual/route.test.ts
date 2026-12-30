@@ -90,6 +90,33 @@ describe('manual retail orders', () => {
     expect(mocks.stock).not.toHaveBeenCalled();
   });
 
+  it('creates grouped orders with custom (non-catalog) lines without shipping cost or stock changes', async () => {
+    const response = await POST(request({
+      ...body, shippingCost: undefined, groupedShipping: true,
+      items: [{ custom: true, name: ' Carta suelta ', price: 7.5, quantity: 2 }],
+    }));
+    expect(response.status).toBe(201);
+    expect(mocks.products).not.toHaveBeenCalled();
+    expect(mocks.stock).not.toHaveBeenCalled();
+    const data = mocks.create.mock.calls[0][0].data;
+    expect(data.shippingMode).toBe('GROUPED');
+    expect(Number(data.totalAmount)).toBe(15);
+    expect(data.items).toEqual([expect.objectContaining({ name: 'Carta suelta', price: 7.5, quantity: 2 })]);
+    expect(data.items[0].id).toMatch(/^custom_/);
+  });
+
+  it('rejects custom lines without a name or with an invalid price, and custom ids as catalog products', async () => {
+    for (const invalid of [
+      { ...body, items: [{ custom: true, name: ' ', price: 1, quantity: 1 }] },
+      { ...body, items: [{ custom: true, name: 'Carta', price: 1.001, quantity: 1 }] },
+      { ...body, items: [{ custom: true, name: 'Carta', price: -1, quantity: 1 }] },
+      { ...body, items: [{ productId: 'custom_x', quantity: 1 }] },
+    ]) {
+      expect((await POST(request(invalid))).status).toBe(400);
+    }
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid quantities, duplicate lines, and invalid shipping', async () => {
     for (const invalid of [
       { ...body, items: [{ productId: 'product', quantity: 0 }] },

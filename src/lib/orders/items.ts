@@ -18,6 +18,13 @@ export const ORDER_ITEM_VARIANT_LABEL: Record<OrderItemVariant, string> = {
   live: 'Apertura en Directo',
 };
 
+// Admin-created lines for products outside the catalog; they never affect stock.
+export const CUSTOM_ORDER_ITEM_PREFIX = 'custom_';
+
+export function isCustomOrderItemId(id: string): boolean {
+  return id.startsWith(CUSTOM_ORDER_ITEM_PREFIX);
+}
+
 // Live-opening lines are stored with a `_live` suffix on the product id.
 export function getOrderItemVariant(item: { id?: string | null }): OrderItemVariant {
   return item.id?.endsWith('_live') ? 'live' : 'sealed';

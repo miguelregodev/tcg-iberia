@@ -1,6 +1,6 @@
 import { isPreorderProduct } from '@/lib/products/state';
 import { calculateSubtotal, type PricedItem } from '@/lib/shipping/free-shipping';
-import { getOrderItemVariant, type OrderItemSnapshot } from './items';
+import { getOrderItemVariant, isCustomOrderItemId, type OrderItemSnapshot } from './items';
 
 export const MAX_MODIFIED_LINE_QUANTITY = 10000;
 const MAX_LINES = 100;
@@ -133,6 +133,7 @@ export function planOrderModification(input: {
 
   const stockDeltas = new Map<string, number>();
   for (const id of new Set([...currentQuantity.keys(), ...requestedQuantity.keys()])) {
+    if (isCustomOrderItemId(id)) continue;
     const delta = (requestedQuantity.get(id) ?? 0) - (currentQuantity.get(id) ?? 0);
     if (delta !== 0) stockDeltas.set(id, delta);
   }

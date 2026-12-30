@@ -1,17 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { isAdminAuthenticated } from '@/lib/admin-auth';
 import { captureServerError } from '@/lib/observability/sentry';
 import { calculateSubtotal } from '@/lib/shipping/free-shipping';
 import { isPreorderProduct } from '@/lib/products/state';
+import { CUSTOM_ORDER_ITEM_PREFIX, isCustomOrderItemId, type OrderItemSnapshot } from '@/lib/orders/items';
 
 class OrderInputError extends Error {}
 
 type RetailVariant = 'SEALED' | 'LIVE_OPENING';
+interface CatalogLine { productId: string; variant: RetailVariant; quantity: number }
 
 function isRetailVariant(value: unknown): value is RetailVariant {
   return value === 'SEALED' || value === 'LIVE_OPENING';
+}
+
+function isAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 9999999 &&
+    new Prisma.Decimal(value).mul(100).isInteger();
 }
 
 // Live-opening cart/order lines carry a `_live` suffix; both variants share the base product's stock.
@@ -43,29 +51,49 @@ export async function POST(request: NextRequest) {
     const shippingCity = readText(input.shippingCity, 255);
     const shippingLocality = readText(input.shippingLocality, 255);
     const shippingProvince = readText(input.shippingProvince, 255);
-    if (typeof input.paid !== 'boolean' || typeof input.shippingCost !== 'number' ||
-        !Number.isFinite(input.shippingCost) || input.shippingCost < 0 || input.shippingCost > 9999999 ||
-        !new Prisma.Decimal(input.shippingCost).mul(100).isInteger()) {
+    const groupedShipping = input.groupedShipping ?? false;
+    if (typeof input.paid !== 'boolean' || typeof groupedShipping !== 'boolean' ||
+        (!groupedShipping && !isAmount(input.shippingCost))) {
       throw new OrderInputError('Pago o coste de envío inválido.');
     }
     const paid = input.paid;
-    const shippingCost = input.shippingCost;
+    // Grouped orders defer the shipping fee until the customer requests the consolidated shipment.
+    const shippingCost = groupedShipping ? 0 : input.shippingCost as number;
     if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 100) {
       throw new OrderInputError('Selecciona al menos un producto.');
     }
-    const items = input.items.map((item: unknown) => {
+    const items: CatalogLine[] = [];
+    const customItems: OrderItemSnapshot[] = [];
+    for (const item of input.items as unknown[]) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) throw new OrderInputError('Producto inválido.');
       const line = item as Record<string, unknown>;
-      const variant = line.variant ?? 'SEALED';
-      if (!isRetailVariant(variant)) throw new OrderInputError('Variante no válida.');
-      if (typeof line.productId !== 'string' || !line.productId || line.productId.length > 255 ||
-          line.productId.endsWith('_live') ||
-          typeof line.quantity !== 'number' || !Number.isSafeInteger(line.quantity) ||
+      if (typeof line.quantity !== 'number' || !Number.isSafeInteger(line.quantity) ||
           line.quantity < 1 || line.quantity > 10000) {
         throw new OrderInputError('Producto o cantidad inválidos.');
       }
-      return { productId: line.productId, variant, quantity: line.quantity };
-    }).sort((a, b) => cartLineId(a.productId, a.variant).localeCompare(cartLineId(b.productId, b.variant)));
+      if (line.custom === true) {
+        if (typeof line.name !== 'string' || !line.name.trim() || line.name.trim().length > 255) {
+          throw new OrderInputError('Introduce el nombre del producto personalizado.');
+        }
+        if (!isAmount(line.price)) throw new OrderInputError(`Precio inválido: ${line.name.trim()}.`);
+        customItems.push({
+          id: `${CUSTOM_ORDER_ITEM_PREFIX}${randomUUID()}`,
+          name: line.name.trim(),
+          quantity: line.quantity,
+          price: line.price,
+          isPreorder: false,
+        });
+        continue;
+      }
+      const variant = line.variant ?? 'SEALED';
+      if (!isRetailVariant(variant)) throw new OrderInputError('Variante no válida.');
+      if (typeof line.productId !== 'string' || !line.productId || line.productId.length > 255 ||
+          line.productId.endsWith('_live') || isCustomOrderItemId(line.productId)) {
+        throw new OrderInputError('Producto o cantidad inválidos.');
+      }
+      items.push({ productId: line.productId, variant, quantity: line.quantity });
+    }
+    items.sort((a, b) => cartLineId(a.productId, a.variant).localeCompare(cartLineId(b.productId, b.variant)));
     if (new Set(items.map((item) => cartLineId(item.productId, item.variant))).size !== items.length) {
       throw new OrderInputError('Un producto no puede aparecer más de una vez con la misma variante.');
     }
@@ -73,14 +101,16 @@ export async function POST(request: NextRequest) {
     const order = await db.$transaction(async (tx) => {
       const customer = await tx.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
       if (!customer) throw new OrderInputError('Cliente no encontrado.');
-      const products = await tx.product.findMany({
+      const products = items.length === 0 ? [] : await tx.product.findMany({
         where: { id: { in: items.map((item) => item.productId) } },
         select: {
           id: true, name: true, price: true, liveOpeningPrice: true, discountPercentage: true,
           imageUrl: true, releaseDate: true,
         },
       });
-      const snapshots = [];
+      const snapshots: Array<Omit<OrderItemSnapshot, 'discountPercentage' | 'imageUrl'> & {
+        discountPercentage?: number | null; imageUrl?: string | null;
+      }> = [];
       for (const item of items) {
         const product = products.find((candidate) => candidate.id === item.productId);
         if (!product) throw new OrderInputError('Uno de los productos ya no existe.');
@@ -102,6 +132,7 @@ export async function POST(request: NextRequest) {
           isPreorder: isPreorderProduct(product.releaseDate),
         });
       }
+      snapshots.push(...customItems);
       const total = Math.round((calculateSubtotal(snapshots) + shippingCost) * 100) / 100;
       if (!Number.isFinite(total) || total < 0 || total > 9999999999.99 || (!paid && total < 0.01)) {
         throw new OrderInputError('El importe total del pedido no es válido.');
@@ -117,7 +148,8 @@ export async function POST(request: NextRequest) {
         data: {
           orderNumber, userId: customer.id, email: customer.email, fullName, phone,
           shippingAddress, shippingPostalCode, shippingCity, shippingLocality, shippingProvince,
-          totalAmount: new Prisma.Decimal(total), items: snapshots,
+          totalAmount: new Prisma.Decimal(total), items: snapshots as unknown as Prisma.InputJsonValue,
+          shippingMode: groupedShipping ? 'GROUPED' : 'IMMEDIATE',
           paymentProvider: 'manual', paymentStatus: paid ? 'PAID' : 'PENDING_PAYMENT',
           paymentAmount: paid ? new Prisma.Decimal(total) : null,
           paymentCurrency: paid ? 'EUR' : null,

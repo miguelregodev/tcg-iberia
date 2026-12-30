@@ -96,6 +96,16 @@ describe('planOrderModification', () => {
     expect(plan.newTotal).toBe(1.45);
   });
 
+  it('never moves stock for custom (non-catalog) lines', () => {
+    const plan = planOrderModification({
+      items: [{ id: 'custom_a', name: 'Carta', quantity: 2, price: 5 }],
+      totalAmount: 10, originalTotal: 10,
+      requested: [{ productId: 'custom_a', quantity: 1 }, { productId: 'stock', quantity: 1 }],
+      products: new Map([['stock', stockProduct]]),
+    });
+    expect(plan.stockDeltas).toEqual(new Map([['stock', 1]]));
+  });
+
   it('rejects an empty result and unknown products', () => {
     expect(() => planOrderModification({
       items: [preorderItem], totalAmount: 19.15, originalTotal: 19.15, requested: [], products: new Map(),
