@@ -44,6 +44,7 @@ export default function AdminProducts() {
   const [visibilityFilter, setVisibilityFilter] = useState<'' | 'visible' | 'hidden'>('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [togglingVisibilityIds, setTogglingVisibilityIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     fetchProducts();
@@ -71,6 +72,33 @@ export default function AdminProducts() {
       setProducts((prev) => prev.filter((p) => p.id !== id));
     } catch (err) {
       console.error('Failed to delete product');
+    }
+  };
+
+  const handleToggleVisibility = async (product: Product) => {
+    const nextVisible = !product.visible;
+    const setVisible = (visible: boolean) =>
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, visible } : p)));
+
+    setTogglingVisibilityIds((prev) => new Set(prev).add(product.id));
+    setVisible(nextVisible);
+    try {
+      const response = await fetch(`/api/admin/products/${product.id}/visibility`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visible: nextVisible }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch (err) {
+      console.error('Failed to update product visibility', err);
+      setVisible(product.visible);
+      alert('No se pudo cambiar la visibilidad del producto.');
+    } finally {
+      setTogglingVisibilityIds((prev) => {
+        const next = new Set(prev);
+        next.delete(product.id);
+        return next;
+      });
     }
   };
 
@@ -486,15 +514,21 @@ export default function AdminProducts() {
                             {product.priority}
                           </td>
                           <td className="px-4 py-3 text-center">
-                            {product.visible ? (
-                              <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-success-bg text-success">
-                                Sí
-                              </span>
-                            ) : (
-                              <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-dark-surfaceHover text-text-secondary">
-                                No
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleToggleVisibility(product)}
+                              disabled={togglingVisibilityIds.has(product.id)}
+                              aria-pressed={product.visible}
+                              aria-label={`${product.visible ? 'Ocultar' : 'Mostrar'} ${product.name}`}
+                              title={product.visible ? 'Clic para ocultar' : 'Clic para mostrar'}
+                              className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-premium-gold disabled:opacity-50 disabled:cursor-wait ${
+                                product.visible
+                                  ? 'bg-success-bg text-success'
+                                  : 'bg-dark-surfaceHover text-text-secondary'
+                              }`}
+                            >
+                              {product.visible ? 'Sí' : 'No'}
+                            </button>
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-2">
